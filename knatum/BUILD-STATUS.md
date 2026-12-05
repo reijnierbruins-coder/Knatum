@@ -1,42 +1,68 @@
-# Knatum integration build — verified state
+# Knatum integration — current verified repository state
 
-This file records the state of the standalone Knatum integration branch. It is deliberately explicit about what is and is not complete.
+Branch: `knatum/standalone-build`
 
-## Verified inputs
+This branch contains a substantial integration implementation. It is not yet a tested installable release.
 
-- Existing Knettermans Knots Umbrel packaging is present under `umbrel-main (3)/umbrel-main/knettermans-knots`.
-- Existing Knettermans Datum Umbrel packaging is present under `umbrel-main (3)/umbrel-main/knettermans-datum`.
-- Knots packaging is pinned to `paulscode/umbrel-bitcoin-blake2b` commit `3c7603b06b921a7d9c3cae52c259a18d7ebd82e7`.
-- Datum packaging is pinned to `paulscode/datum-blake2b-startos` commit `a72764d672ffc0d91e5e78b9555050f8b9beb7b8`. Its Dockerfile has a further DATUM Gateway source pin that must be recorded before claiming a complete source mirror.
-- The supplied Watch-Only Beta 1 archive and Offline Signer Beta Licensing Complete archive are available in the working session. Their Python engines and bundled `embit` library were extracted for the browser-port prototype.
-- The watch-only engine includes BIP84 derivation, PSBT inspection and construction, Electrum-related wallet scanning helpers, and the 75-address gap-limit logic.
-- The signer engine includes BIP39 validation, transaction-policy checks, local signing and signature verification. Preserve the project's unified SIGHASH_ALL policy byte `0x21`.
+## What is in the branch
 
-## Prototype verification
+### Single Umbrel app package
 
-- The wallet-engine unit tests passed: 2 passed.
-- The FastAPI wallet-core archive endpoint was corrected to resolve the archive one directory above the static app package.
-- The browser cryptography design runs the Python engines in Pyodide in the browser. The server must never receive a mnemonic, passphrase, xprv or signing key.
-- The Knots RPC bridge is intended to read the node cookie through a read-only mount and expose only a narrow RPC allow-list plus an explicit raw-transaction broadcast action.
+The new app is `knettermans-knatum/`. It defines one Umbrel app with:
+- Knettermans Bitcoin Knots node image.
+- Knettermans Datum Gateway image.
+- Tor and i2pd services.
+- Knatum web workspace behind the Umbrel app proxy.
+- Knots and Datum dashboards reverse-proxied through the web service so they are not exposed as separate unauthenticated dashboard ports.
+- Knots RPC on the established LAN port 18447, P2P on 18446 and Datum Stratum on 23338, preserving the existing Knettermans port plan.
 
-## Not complete — do not install as a replacement node
+The current app uses new internal container IPs (Knots .70, Datum .71, web .72) to avoid colliding with the old app containers. Stop the old Knots and Datum apps before starting Knatum.
 
-1. The Wallet Generator Android Studio project ZIP has not been supplied in this working session. The required 21-word BIP39 generator, optional passphrase, fingerprint, account xpub and first receive address must be integrated and tested.
-2. The current browser prototype is not a complete port of the Watch-Only app. Wallet discovery/scanning, UTXO selection, transaction creation, Electrum networking and the full signed-PSBT round trip still need implementation and tests.
-3. The current browser prototype is not a complete port of the Signer app. QR/UR transfer and all required transaction-review details need implementation and tests. The Android Signer must remain available as the air-gapped signing option.
-4. Knots and Datum are not yet consolidated into the same Knatum Umbrel app. Existing separate app definitions are present, but a safe single-app compose stack, internal service wiring, persistent settings migration and tested rollback plan are still required.
-5. The existing Knots chain directory is `/data` inside the current Knots container. Any migration must preserve that exact data and must not uninstall or overwrite the existing app before a tested backup/rollback path exists.
-6. The existing app-store package pins are not the same as vendored source. A complete self-owned source mirror must include Knots, Datum packaging, the exact DATUM Gateway source revision, all build scripts, dependency licences and reproducible image builds.
-7. No Knatum image has yet passed a GitHub Actions build in this branch, and no Umbrel installation or live-node PSBT/broadcast test has been completed.
+### Existing data migration
 
-## Required completion gates
+`knettermans-knatum/scripts/migrate-knots-data.sh` copies the existing Knots `data/` directory into Knatum's `data/knots/` and carries over the old Datum settings file when the destination does not exist. It refuses to overwrite a non-empty destination and requires the operator to set `STOPPED=YES`.
 
-- Source and licence audit for every vendored upstream project and transitive source.
-- CI builds for each target architecture and validates app manifests, compose, source pins and image health checks.
-- Browser-only wallet crypto tests plus end-to-end tests against a disposable regtest node.
-- Signer/watch-only PSBT round trip that verifies the exact `0x21` policy and confirms recipient, change, amount and fee before broadcast.
-- Datum Stratum and dashboard tests using the existing port/configuration plan; do not silently change the current 23338 Umbrel Stratum mapping.
-- Migration test using a copy of the existing Knots data directory; prove the new app can open it without a resync before planning any live cutover.
-- Explicit user-controlled cutover and rollback. Never remove the existing Knots or Datum apps automatically.
+The migration script has not been run against the user's live node. Back up the data first. Keep the old app-data directories and old RPC credentials until the new node has been verified. Do not run two Knots processes against one data directory.
 
-This is a build-state record, not a release claim.
+### Watch-only wallet and offline signing handoff
+
+The web workspace in `knatum-web/` implements:
+- BIP84 account xpub and master-fingerprint import; it never asks for a seed phrase, passphrase, xprv or private key.
+- Private LAN/Tailscale Electrum JSON-RPC scanning with a 75-address gap limit on receive and change branches.
+- Transaction history identifiers and UTXO display/selection.
+- Previous-transaction/output checks, coinbase maturity checks (6,480 before height 979920; 25,920 from height 979920), BIP32 derivation metadata and RBF sequence.
+- PSBT creation with unified SIGHASH_ALL `0x21` on every input.
+- File-based handoff to the Android Knettermans Offline Signer.
+- Signed-PSBT checks for the imported fingerprint, BIP84 path, derived public key, input script and `0x21` signature marker.
+- Knots `finalizepsbt` and `testmempoolaccept` before the separate, explicit broadcast action.
+
+This is a browser port of the watch-only workflow, not a byte-for-byte embedding of the Android app. The Android Signer remains the offline signing device; it is not embedded as a browser signer. The Wallet Generator is intentionally deferred at the user's request.
+
+### Image ownership and source mirroring
+
+The Compose package references Knettermans-owned GHCR images:
+- `ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1`
+- `ghcr.io/reijnierbruins-coder/knettermans-datum:1.1.3.1`
+- `ghcr.io/reijnierbruins-coder/knatum:0.1.0` (new web image; not yet confirmed built/published).
+
+The Knots and Datum images are separate Knettermans-owned images, not a single combined Docker image. The source pin metadata and build patch scripts remain in the uploaded app-store snapshot. The complete upstream Knots/Datum source trees and all transitive source dependencies have not yet been vendored into this repository; therefore a fully self-contained source mirror/reproducible rebuild is still outstanding.
+
+## Validation still required
+
+No successful CI run, multi-architecture web image publication, Umbrel installation, live Electrum scan, Android PSBT round trip, regtest broadcast or live-node migration test has been verified from this branch.
+
+The workflow `.github/workflows/knatum-build.yml` is committed, but its run status has not been confirmed. It validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes the web image to GHCR.
+
+Before treating this as installable:
+1. Run the GitHub Actions validation and build; fix all failures.
+2. Confirm the new GHCR web image exists and is readable by Umbrel. Confirm the existing Knots and Datum packages are also pullable.
+3. Test dashboard reverse-proxy routes and node RPC access.
+4. Test Electrum scan, address derivation, PSBT creation, Android offline signing, Knots finalization and broadcast on regtest.
+5. Test migration using a copy of the user's existing pruned chain directory; verify it opens without a full resync.
+6. Only then plan the live cutover. Keep rollback data and the old app directories until the new app is stable.
+
+## Store access
+
+The repository is currently private and the new app is on a non-default branch. A normal Umbrel community-store install needs Umbrel to be able to fetch the store repository and image packages. The branch must be merged to the default branch and the repository made publicly readable, or a supported private-store access method must be arranged. No repository visibility change or merge to `main` has been made.
+
+This status file is intentionally conservative: the code is staged, but it is not a claim of a completed or production-ready release.
