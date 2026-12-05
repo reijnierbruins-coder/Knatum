@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.6"
+version: "0.1.7"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -18,6 +18,40 @@ repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 8080
 path: ""
+widgets:
+  - id: "stats"
+    type: "four-stats"
+    refresh: "5s"
+    endpoint: "app:3000/api/widget/stats"
+    link: ""
+    example:
+      type: "four-stats"
+      link: ""
+      items:
+        - title: "Connections"
+          text: "11"
+          subtext: "peers"
+        - title: "Mempool"
+          text: "257"
+          subtext: "MB"
+        - title: "Hashrate"
+          text: "590"
+          subtext: "EH/s"
+        - title: "Blockchain size"
+          text: "5"
+          subtext: "GB"
+  - id: "sync"
+    type: "text-with-progress"
+    refresh: "2s"
+    endpoint: "app:3000/api/widget/sync"
+    link: ""
+    example:
+      type: "text-with-progress"
+      link: ""
+      title: "Blockchain sync"
+      text: "83%"
+      progressLabel: "In progress"
+      progress: 0.83
 icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
 gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
@@ -25,8 +59,11 @@ gallery:
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Restore the Knots image's internal P2P/RPC ports while keeping distinct host
-  ports, and isolate Knatum's Datum API on port 7153. Existing apps and data are untouched.
+  Opens directly into the original Knettermans Knots dashboard on port 3000.
+  Removes the intermediate Knatum landing page and iframe proxy from the app
+  entry point. Knots, Tor, I2P and Datum start as unconditional Compose services,
+  so node startup no longer depends on profile activation. Existing apps and
+  their data remain untouched.
 
 backupIgnore:
   - data/knots/blocks
