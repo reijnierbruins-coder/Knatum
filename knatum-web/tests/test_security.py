@@ -18,6 +18,7 @@ def test_public_and_unspecified_addresses_rejected():
     assert not _allowed_ip("8.8.8.8")
     assert not _allowed_ip("1.1.1.1")
     assert not _allowed_ip("0.0.0.0")
+    assert not _allowed_ip("192.0.2.1")
 
 
 def test_electrum_connection_rejects_public_ip():
