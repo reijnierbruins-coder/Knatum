@@ -10,6 +10,7 @@ on:
       - ".github/workflows/knatum-build.yml"
   push:
     branches:
+      - main
       - knatum/standalone-build
     paths:
       - "knatum-web/**"
@@ -63,6 +64,7 @@ jobs:
           npm run build
 
   build-web:
+    if: github.event_name != 'pull_request'
     needs: validate
     runs-on: ubuntu-latest
     steps:
