@@ -1,0 +1,6 @@
+{
+  "prune": 5,
+  "blockfilterindex": false,
+  "peerblockfilters": false,
+  "rejecttokens": true
+}
