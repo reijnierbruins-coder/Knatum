@@ -113,8 +113,8 @@ def add_knatum_return_link(html: str) -> str:
     """Inject navigation while leaving the original dashboard as the page."""
     if 'id="knatum-global-nav"' in html:
         return html
+    stylesheet = '<link rel="stylesheet" href="/assets/nav.css">'
     nav = (
-        '<link rel="stylesheet" href="/assets/nav.css">'
         '<nav id="knatum-global-nav" aria-label="Knatum navigation">'
         '<a href="/" aria-label="Knettermans Knots"><img src="/assets/logos/knots.jpg" alt="Knots"><span>Knots</span></a>'
         '<a href="/datum/" aria-label="Knettermans Datum"><img src="/assets/logos/datum.jpg" alt="Datum"><span>Datum</span></a>'
@@ -123,6 +123,7 @@ def add_knatum_return_link(html: str) -> str:
         '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
         '</nav>'
     )
+    html = re.sub(r"</head>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
     body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
