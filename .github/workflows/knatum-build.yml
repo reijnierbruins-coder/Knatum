@@ -155,8 +155,8 @@ jobs:
         id: release
         if: github.event_name != 'pull_request'
         run: |
-          VERSION="$(sed -n 's/^version: *"\\([^"]*\\)"/\\1/p' knettermans-knatum/umbrel-app.yml)"
-          IMAGE_VERSION="$(sed -n 's/^[[:space:]]*image: ghcr.io\\/reijnierbruins-coder\\/knatum:\\([^[:space:]]*\\)$/\\1/p' knettermans-knatum/docker-compose.yml)"
+          VERSION="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
+          IMAGE_VERSION="$(grep -m1 'image: ghcr.io/reijnierbruins-coder/knatum:' knettermans-knatum/docker-compose.yml | awk -F'knatum:' '{print $2}')"
           test -n "$VERSION"
           test "$VERSION" = "$IMAGE_VERSION" || { echo "Manifest version $VERSION does not match Compose image tag $IMAGE_VERSION"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
