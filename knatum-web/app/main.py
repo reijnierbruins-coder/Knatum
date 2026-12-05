@@ -125,17 +125,17 @@ def add_knatum_return_link(html: str) -> str:
     )
     # Insert the stylesheet in the head where possible, with safe fallbacks for
     # minimal HTML shells that omit explicit head/body tags.
-    if re.search(r"</head\\s*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"</head\\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
-    elif re.search(r"<html\\b[^>]*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"(<html\\b[^>]*>)", r"\\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
+    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
+    elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"(<html\b[^>]*>)", r"\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
     else:
         html = stylesheet + html
 
-    body = re.search(r"<body\\b[^>]*>", html, flags=re.IGNORECASE)
+    body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
-    html_tag = re.search(r"<html\\b[^>]*>", html, flags=re.IGNORECASE)
+    html_tag = re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE)
     if html_tag:
         return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
     return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
@@ -165,7 +165,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         decoded = content.decode("utf-8") if should_rewrite_text or request.url.path == "/" else ""
         # Detect HTML even when the upstream dashboard sends a generic MIME type.
         is_html = "text/html" in content_type or (
-            request.url.path == "/" and bool(re.match(r"\\s*(?:<!doctype\\s+html|<html\\b)", decoded, re.IGNORECASE))
+            request.url.path == "/" and bool(re.match(r"\s*(?:<!doctype\s+html|<html\b)", decoded, re.IGNORECASE))
         )
         if should_rewrite_text and decoded:
             for root in ("/api/", "/assets/", "/static/", "/favicon", "/manifest", "/_next/"):
@@ -180,6 +180,8 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
             navigation_status = "present" if decoded.count('id="knatum-global-nav"') else "missing"
             if navigation_status == "missing":
                 navigation_status = "injected"
+    except UnicodeDecodeError:
+        pass
     response_headers = {"X-Knatum-Navigation": navigation_status}
     blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date", "x-frame-options"}
     for key, value in upstream.headers.items():
