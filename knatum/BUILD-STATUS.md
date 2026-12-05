@@ -33,7 +33,8 @@ The web workspace in `knatum-web/` implements:
 - Transaction history identifiers and UTXO display/selection.
 - Previous-transaction/output checks, coinbase maturity checks (6,480 before height 979920; 25,920 from height 979920), BIP32 derivation metadata and RBF sequence.
 - PSBT creation with unified SIGHASH_ALL `0x21` on every input.
-- File-based handoff to the Android Knettermans Offline Signer.
+- File-based binary-PSBT handoff to the Android Knettermans Offline Signer; signed binary PSBT and Base64 text can be imported.
+- Browser xpub import is currently manual and the browser UI does not yet implement camera QR scanning or animated UR transfer. Those remain feature-parity work; the Android apps retain their existing QR workflows.
 - Signed-PSBT checks for the imported fingerprint, BIP84 path, derived public key, input script and `0x21` signature marker.
 - Knots `finalizepsbt` and `testmempoolaccept` before the separate, explicit broadcast action.
 
