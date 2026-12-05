@@ -52,14 +52,14 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.2"
+          assert manifest["version"] == "0.1.3"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "knots", "datum", "tor", "i2pd_daemon"} <= set(services)
-          assert services["web"]["image"] == "ghcr.io/reijnierbruins-coder/knatum:0.1.2"
+          assert services["web"]["image"] == "ghcr.io/reijnierbruins-coder/knatum:0.1.3"
           assert services["knots"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           assert services["knots"].get("profiles") == ["bundled-knots"]
@@ -102,6 +102,11 @@ jobs:
           index_html = Path("knatum-web/app/static/index.html").read_text()
           main_py = Path("knatum-web/app/main.py").read_text()
           assert 'href="#watch"' in index_html and 'href="#signer"' in index_html
+          assert "Electrum" not in index_html and "electrum" not in index_html
+          app_js = Path("knatum-web/app/static/app.js").read_text()
+          assert "/api/wallet/scan" in app_js and "/api/electrum/" not in app_js
+          assert "scantxoutset" in main_py and "getdescriptorinfo" in main_py
+          assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert 'href="/knots/"' in index_html and 'href="/datum/"' in index_html
           assert "add_knatum_return_link" in main_py
           print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
@@ -149,7 +154,7 @@ jobs:
           sbom: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && '0.1.2') || format('manual-{0}', github.run_number) }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && '0.1.3') || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
