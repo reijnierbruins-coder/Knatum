@@ -6,10 +6,9 @@ services:
       APP_HOST: ${APP_KNATUM_WEB_IP}
       APP_PORT: 8080
 
-  # Always-on web workspace. Its cookie mount points either at Knatum's own
-  # node data or at an already-installed compatible BLAKE2b node (read-only).
+  # Always-on web workspace. Its cookie mount points only at Knatum's own node data (read-only).
   web:
-    image: ghcr.io/reijnierbruins-coder/knatum:0.1.4
+    image: ghcr.io/reijnierbruins-coder/knatum:0.1.5
     restart: on-failure
     user: "1000:1000"
     environment:
@@ -28,7 +27,7 @@ services:
       default:
         ipv4_address: ${APP_KNATUM_WEB_IP}
 
-  # These services are enabled only when no suitable installed node is found.
+  # Knatum always runs these services, independently of other Umbrel apps.
   knots:
     profiles: ["bundled-knots"]
     image: ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1
@@ -38,8 +37,8 @@ services:
     restart: on-failure
     stop_grace_period: 15m30s
     ports:
-      - "${APP_KNATUM_KNOTS_P2P_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}"
-      - "${APP_KNATUM_KNOTS_RPC_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"
+      - "${APP_KNATUM_KNOTS_P2P_HOST_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}"
+      - "${APP_KNATUM_KNOTS_RPC_HOST_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"
     volumes:
       - ${APP_DATA_DIR}/data/knots:/data
     environment:
@@ -82,7 +81,7 @@ services:
     volumes:
       - ${APP_DATA_DIR}/data/datum/settings/:/app/conf/
     ports:
-      - "${APP_KNATUM_DATUM_STRATUM_PORT}:23338"
+      - "${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"
     networks:
       default:
         ipv4_address: ${APP_KNATUM_DATUM_IP}

@@ -113,7 +113,7 @@ def add_knatum_return_link(html: str) -> str:
     """Add a plain, CSP-safe way back to the Knatum workspace."""
     if 'id="knatum-return-nav"' in html:
         return html
-    nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/">← Back to Knatum</a></nav>'
+    nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
     body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
@@ -153,10 +153,15 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         except UnicodeDecodeError:
             pass
     response_headers = {}
-    blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date"}
+    blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date", "x-frame-options"}
     for key, value in upstream.headers.items():
         if key.lower() not in blocked and key.lower() != "location" and key.lower() != "set-cookie":
             response_headers[key] = value
+    csp = response_headers.get("content-security-policy")
+    if csp:
+        response_headers["content-security-policy"] = re.sub(
+            r"frame-ancestors\s+[^;]+", "frame-ancestors 'self'", csp, flags=re.IGNORECASE
+        )
     location = upstream.headers.get("location")
     if location:
         if location.startswith("/"):
