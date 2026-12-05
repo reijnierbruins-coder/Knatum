@@ -27,6 +27,9 @@ jq --arg user "$APP_KNATUM_KNOTS_RPC_USER" \
    "${DATUM_CONFIG}" > "${DATUM_CONFIG}.tmp"
 mv "${DATUM_CONFIG}.tmp" "${DATUM_CONFIG}"
 chmod 600 "${DATUM_CONFIG}"
+chown -R 1000:1000 "${APP_DATA_DIR}/data/datum"
+chown -R 1000:1000 "${APP_DATA_DIR}/data/i2pd"
+chown 1000:1000 "${APP_DATA_DIR}/data/knots" "${APP_DATA_DIR}/tor"
 cat > "${APP_DATA_DIR}/torrc" <<TORRC
 SocksPort 0.0.0.0:9050
 ControlPort 0.0.0.0:9051

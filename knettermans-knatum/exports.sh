@@ -21,7 +21,7 @@ KNATUM_ENV_FILE="${EXPORTS_APP_DIR}/.knatum.env"
 if [[ -f "${KNATUM_ENV_FILE}" ]]; then . "${KNATUM_ENV_FILE}"; fi
 # Reuse the old RPC pair during migration so the old bitcoin.conf rpcauth remains valid.
 if [[ -z "${APP_KNATUM_KNOTS_RPC_USER:-}" || -z "${APP_KNATUM_KNOTS_RPC_PASS:-}" ]]; then
-  OLD_ENV_FILE="${HOME}/umbrel/app-data/knettermans-knots/.env"
+  OLD_ENV_FILE="$(dirname "${EXPORTS_APP_DIR}")/knettermans-knots/.env"
   if [[ -f "${OLD_ENV_FILE}" ]]; then
     . "${OLD_ENV_FILE}"
     APP_KNATUM_KNOTS_RPC_USER="${APP_KNETTERMANS_KNOTS_RPC_USER:-${BITCOIN_RPC_USER:-}}"
