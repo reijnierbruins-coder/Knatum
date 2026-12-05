@@ -9,7 +9,7 @@ services:
   # Always-on web workspace. Its cookie mount points either at Knatum's own
   # node data or at an already-installed compatible BLAKE2b node (read-only).
   web:
-    image: ghcr.io/reijnierbruins-coder/knatum:0.1.2
+    image: ghcr.io/reijnierbruins-coder/knatum:0.1.3
     restart: on-failure
     user: "1000:1000"
     environment:
