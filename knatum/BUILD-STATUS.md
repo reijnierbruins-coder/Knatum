@@ -8,7 +8,7 @@ This branch contains a substantial integration implementation. It is not yet a t
 
 ### Single Umbrel app package
 
-The new app is `knettermans-knatum/`. It defines one Umbrel app with:
+The new app is `apps/knettermans-knatum/`. It defines one Umbrel app with:
 - Knettermans Bitcoin Knots node image.
 - Knettermans Datum Gateway image.
 - Tor and i2pd services.
@@ -21,7 +21,7 @@ The current app uses new internal container IPs (Knots .70, Datum .71, web .72) 
 
 ### Existing data migration
 
-`knettermans-knatum/scripts/migrate-knots-data.sh` copies the existing Knots `data/` directory into Knatum's `data/knots/` and carries over the old Datum settings file when the destination does not exist. It refuses to overwrite a non-empty destination and requires the operator to set `STOPPED=YES`.
+`apps/knettermans-knatum/scripts/migrate-knots-data.sh` copies the existing Knots `data/` directory into Knatum's `data/knots/` and carries over the old Datum settings file when the destination does not exist. It refuses to overwrite a non-empty destination and requires the operator to set `STOPPED=YES`.
 
 The migration script has not been run against the user's live node. Back up the data first. Keep the old app-data directories and old RPC credentials until the new node has been verified. Do not run two Knots processes against one data directory.
 
