@@ -7,8 +7,8 @@ tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans app combining the BLAKE2b Bitcoin Knots node, DATUM Gateway,
   and the Knatum wallet workspace. The node and gateway use Knettermans-owned
-  GHCR images. Wallet signing is performed locally in the browser; the Android
-  offline signer remains the recommended air-gapped option.
+  GHCR images. The browser prepares watch-only PSBTs; signing remains on the Android
+  offline signer, which is the recommended air-gapped option.
 developer: Knettermans
 submitter: Knettermans
 submission: https://github.com/reijnierbruins-coder/Knatum
@@ -18,10 +18,10 @@ repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 7150
 path: ""
-icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Knots%20Pictogram%20.jpg
+icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
 gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Knots%20Pictogram%20.jpg
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Datum%20Pictogram.jpg
+  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
