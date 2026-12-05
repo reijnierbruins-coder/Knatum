@@ -212,6 +212,8 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith(("/knots", "/datum")):
+        return response
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = (
@@ -228,6 +230,11 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         target += "?" + request.url.query
     excluded = {"host", "content-length", "connection", "transfer-encoding"}
     headers = {k: v for k, v in request.headers.items() if k.lower() not in excluded}
+    headers["X-Forwarded-Prefix"] = prefix
+    headers["X-Forwarded-Host"] = request.headers.get("host", "")
+    headers["X-Forwarded-Proto"] = request.url.scheme
+    headers["Origin"] = upstream_base
+    headers["Referer"] = upstream_base + "/"
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
             upstream = await client.request(request.method, target, headers=headers, content=await request.body())
@@ -265,23 +272,31 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     return Response(content, status_code=upstream.status_code, headers=response_headers)
 
 
-@app.api_route("/knots", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.api_route("/knots", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def knots_root(request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
     return RedirectResponse("/knots/", status_code=307)
 
 
-@app.api_route("/knots/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.api_route("/knots/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def knots_proxy(path: str, request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
     return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "/knots", path)
 
 
-@app.api_route("/datum", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.api_route("/datum", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_root(request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
     return RedirectResponse("/datum/", status_code=307)
 
 
-@app.api_route("/datum/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.api_route("/datum/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_proxy(path: str, request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", path)
 
 

@@ -37,12 +37,12 @@ Knots and Datum use Knettermans-owned GHCR images. The web image is built from `
 Knatum uses its own app-data directory. It does not automatically attach to the old app's live chain data.
 
 1. Back up the existing node data.
-2. Stop the old Knettermans Knots and Datum apps.
-3. On the Umbrel host, run the migration script with `STOPPED=YES`, setting `SOURCE` and `DEST` if paths differ:
+2. Stop the old Knettermans Knots and Datum apps. Keep them installed so their RPC credentials and original data remain available.
+3. Before installing Knatum, run the migration script on the Umbrel host with `STOPPED=YES`, setting `SOURCE` and `DEST` if paths differ:
    ```bash
    STOPPED=YES ./scripts/migrate-knots-data.sh
    ```
-4. Start Knatum and confirm the existing chain height, node health, Datum dashboard and Stratum service.
+4. Add the Knatum store and install the app. It will use the copied chain data; confirm the existing chain height, node health, Datum dashboard and Stratum service.
 5. Keep the old app-data directories and backup until the new stack is proven stable.
 
 The script copies data and settings only. It never deletes or edits the source. Never run two Knots processes against the same data directory.

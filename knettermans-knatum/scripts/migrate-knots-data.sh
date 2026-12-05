@@ -17,7 +17,7 @@ if find "$DEST" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
   exit 1
 fi
 echo "Copying Knots data from $SOURCE to $DEST"
-rsync -aHAX --numeric-ids --info=progress2 "$SOURCE/" "$DEST/"
+rsync -aHAX --no-owner --no-group --info=progress2 "$SOURCE/" "$DEST/"
 if [[ -f "$OLD_DATUM_CONFIG" && ! -e "$NEW_DATUM_CONFIG" ]]; then
   mkdir -p "$(dirname "$NEW_DATUM_CONFIG")"
   cp -p "$OLD_DATUM_CONFIG" "$NEW_DATUM_CONFIG"
