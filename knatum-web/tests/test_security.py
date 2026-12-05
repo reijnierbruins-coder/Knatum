@@ -28,21 +28,25 @@ def test_cross_origin_request_rejected():
     assert exc.value.status_code == 403
 
 
-def test_dashboard_proxy_adds_a_return_link():
-    html = "<!doctype html><html><body class='dashboard'><main>Knots</main></body></html>"
+def test_dashboard_proxy_injects_navigation_without_an_iframe():
+    html = "<!doctype html><html><head></head><body class='dashboard'><main>Knots</main></body></html>"
     result = add_knatum_return_link(html)
-    assert '<a href="/" target="_top">← Back to Knatum</a>' in result
-    assert result.index('id="knatum-return-nav"') < result.index("<main>")
+    assert 'id="knatum-global-nav"' in result
+    assert 'href="/datum/"' in result
+    assert 'href="/wallet#watch"' in result
+    assert 'href="/wallet#signer"' in result
+    assert 'href="/knatum-assets/nav.css"' in result
+    assert result.index('id="knatum-global-nav"') < result.index("<main>")
 
 
-def test_dashboard_proxy_does_not_duplicate_return_link():
-    html = '<html><body><nav id="knatum-return-nav">Back</nav></body></html>'
-    assert add_knatum_return_link(html).count('id="knatum-return-nav"') == 1
+def test_dashboard_proxy_does_not_duplicate_navigation():
+    html = '<html><head></head><body><nav id="knatum-global-nav">Links</nav></body></html>'
+    assert add_knatum_return_link(html).count('id="knatum-global-nav"') == 1
 
 
 def test_dashboard_proxy_handles_html_without_body_tag():
     result = add_knatum_return_link("<main>Dashboard</main>")
-    assert result.startswith('<nav id="knatum-return-nav"')
+    assert 'id="knatum-global-nav"' in result
 
 
 def test_wallet_and_signer_navigation_has_native_fallbacks():
@@ -50,14 +54,11 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
 
     static = Path(__file__).resolve().parents[1] / "app" / "static"
     html = (static / "index.html").read_text()
-    css = (static / "styles.css").read_text()
-    assert 'href="#watch"' in html
-    assert 'href="#signer"' in html
-    assert 'src="/knots/"' in html
-    assert 'src="/datum/"' in html
-    assert 'href="#knots"' in html
-    assert 'href="#datum"' in html
+    assert 'href="/wallet#watch"' in html
+    assert 'href="/wallet#signer"' in html
+    assert 'href="/"' in html
+    assert 'href="/datum/"' in html
+    assert "<iframe" not in html
     app_js = (static / "app.js").read_text()
-    assert 'activateTab("knots")' in app_js
-    assert "setDashboardLinks" not in app_js
-    assert ".panel:target{display:block}" in css
+    assert 'activateTab("watch")' in app_js
+    assert "/knatum-api/wallet/scan" in app_js

@@ -31,7 +31,7 @@ KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
-app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
+app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
@@ -97,7 +97,7 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    if request.url.path.startswith(("/knots", "/datum")):
+    if not request.url.path.startswith("/wallet"):
         return response
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -110,10 +110,20 @@ async def security_headers(request: Request, call_next):
 
 
 def add_knatum_return_link(html: str) -> str:
-    """Add a plain, CSP-safe way back to the Knatum workspace."""
-    if 'id="knatum-return-nav"' in html:
+    """Inject navigation while leaving the original dashboard as the page."""
+    if 'id="knatum-global-nav"' in html:
         return html
-    nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
+    stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
+    nav = (
+        '<nav id="knatum-global-nav" aria-label="Knatum navigation">'
+        '<a href="/" aria-label="Knettermans Knots"><img src="/knatum-assets/logos/knots.jpg" alt="Knots"><span>Knots</span></a>'
+        '<a href="/datum/" aria-label="Knettermans Datum"><img src="/knatum-assets/logos/datum.jpg" alt="Datum"><span>Datum</span></a>'
+        '<span class="knatum-nav-spacer"></span>'
+        '<a class="knatum-nav-small" href="/wallet#watch" aria-label="Watch-only wallet"><img src="/knatum-assets/logos/watch-only.webp" alt="Watch-only"><span>Wallet</span></a>'
+        '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/knatum-assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
+        '</nav>'
+    )
+    html = re.sub(r"</head>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
     body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
@@ -175,20 +185,6 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     return Response(content, status_code=upstream.status_code, headers=response_headers)
 
 
-@app.api_route("/knots", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-async def knots_root(request: Request):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
-    return RedirectResponse("/knots/", status_code=307)
-
-
-@app.api_route("/knots/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-async def knots_proxy(path: str, request: Request):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
-    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "/knots", path)
-
-
 @app.api_route("/datum", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_root(request: Request):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -204,16 +200,27 @@ async def datum_proxy(path: str, request: Request):
 
 
 @app.get("/")
-def index():
+async def knots_home(request: Request):
+    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "")
+
+
+@app.get("/wallet")
+@app.get("/wallet/")
+def wallet_workspace():
     return FileResponse(STATIC / "index.html")
 
 
-@app.get("/api/health")
+@app.get("/signer")
+def signer_workspace():
+    return RedirectResponse("/wallet#signer", status_code=307)
+
+
+@app.get("/knatum-api/health")
 def health():
     return {"status": "ok", "rpc_auth_configured": Path(RPC_COOKIE_FILE).is_file() or bool(RPC_USER and RPC_PASS)}
 
 
-@app.get("/api/node/status")
+@app.get("/knatum-api/node/status")
 def node_status():
     # Keep dashboard checks short; optional metrics must not block node reachability.
     chain = rpc("getblockchaininfo", timeout=5)
@@ -228,7 +235,7 @@ def node_status():
     return {"chain": chain, "network": {"connections": network.get("connections"), "subversion": network.get("subversion")},
             "mempool": {"size": mempool.get("size"), "bytes": mempool.get("bytes")}}
 
-@app.get("/api/datum/status")
+@app.get("/knatum-api/datum/status")
 async def datum_status():
     """Read-only DATUM health and current block-template summary."""
     try:
@@ -270,7 +277,7 @@ async def datum_status():
         return {"online": False, "stats": {}, "job": None, "error": "DATUM Gateway API is not reachable"}
 
 
-@app.post("/api/wallet/scan")
+@app.post("/knatum-api/wallet/scan")
 def scan_wallet_rpc(body: WalletScan, request: Request):
     same_origin(request)
     xpub = body.account_xpub.strip()
@@ -315,7 +322,7 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
     }
 
 
-@app.post("/api/node/finalize")
+@app.post("/knatum-api/node/finalize")
 def finalize_psbt(body: FinalizeRequest, request: Request):
     same_origin(request)
     result = rpc("finalizepsbt", [body.psbt, True])
@@ -330,7 +337,7 @@ def finalize_psbt(body: FinalizeRequest, request: Request):
             "fee_btc": (check.get("fees") or {}).get("base")}
 
 
-@app.post("/api/node/broadcast")
+@app.post("/knatum-api/node/broadcast")
 def broadcast_tx(body: BroadcastRequest, request: Request):
     same_origin(request)
     if not body.confirmed:
@@ -342,3 +349,11 @@ def broadcast_tx(body: BroadcastRequest, request: Request):
     if accepted.lower() != body.txid.lower():
         raise HTTPException(status_code=502, detail="Knots returned a different transaction ID")
     return {"txid": accepted}
+
+@app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def knots_dashboard_proxy(path: str, request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
+    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "", path)
+
+

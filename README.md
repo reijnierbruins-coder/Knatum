@@ -1,12 +1,12 @@
 # Knatum — Knettermans Bitcoin Umbrel workspace
 
-Knatum opens directly into the original Knettermans Knots dashboard. It runs its own isolated BLAKE2b Knots node, Datum Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
+Knatum opens directly into the original Knettermans Knots dashboard, with a compact top navigation for Datum, Watch-only Wallet and Offline Signer. It runs its own isolated BLAKE2b Knots node, Datum Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
 
 The Wallet Generator is intentionally not included in this release. The browser wallet is watch-only. Signing remains on the separate Android Knettermans Offline Signer; the signer panel is a handoff guide, not an embedded browser signer.
 
 ## App package
 
-The Umbrel app is in [knettermans-knatum/](knettermans-knatum/README.md), at the repository root beside umbrel-app-store.yml, as required by the Umbrel community app-store layout. The Umbrel app proxy connects straight to the Knots dashboard on the node container's port 3000. There is no Knatum landing page or iframe proxy in the app startup path. The web workspace remains a separate internal service for the watch-only wallet backend.
+The Umbrel app is in [knettermans-knatum/](knettermans-knatum/README.md), at the repository root beside umbrel-app-store.yml, as required by the Umbrel community app-store layout. The Umbrel app proxy connects to a transparent Knatum gateway. The gateway proxies the original Knots dashboard at the root URL and injects only the navigation bar; it does not place the dashboard in an iframe. Datum opens as a separate integrated dashboard view, while the wallet and signer handoff remain in the Knatum workspace.
 
 The dashboard uses the original Knettermans Knots and Datum pictograms and the original Android Watch-Only Wallet and Offline Signer logos.
 

@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.7"
+version: "0.1.8"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,11 +59,9 @@ gallery:
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Opens directly into the original Knettermans Knots dashboard on port 3000.
-  Removes the intermediate Knatum landing page and iframe proxy from the app
-  entry point. Knots, Tor, I2P and Datum start as unconditional Compose services,
-  so node startup no longer depends on profile activation. Existing apps and
-  their data remain untouched.
+  Opens directly into the original Knettermans Knots dashboard with a compact
+  navigation bar. Datum, the watch-only wallet and offline signer are integrated
+  as separate views, all connected to this app's isolated Knots node.
 
 backupIgnore:
   - data/knots/blocks

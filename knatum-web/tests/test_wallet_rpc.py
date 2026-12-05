@@ -34,7 +34,7 @@ def test_wallet_scan_uses_knots_rpc_descriptors(monkeypatch):
     monkeypatch.setattr(main, "rpc", fake_rpc)
     client = TestClient(main.app)
     response = client.post(
-        "/api/wallet/scan",
+        "/knatum-api/wallet/scan",
         json={"account_xpub": "xpub" + "1" * 107, "fingerprint": "deadbeef", "range_end": 999},
         headers={"Origin": "http://testserver"},
     )
@@ -65,7 +65,7 @@ def test_wallet_scan_uses_knots_rpc_descriptors(monkeypatch):
 def test_wallet_scan_rejects_private_or_non_mainnet_keys(monkeypatch):
     client = TestClient(main.app)
     response = client.post(
-        "/api/wallet/scan",
+        "/knatum-api/wallet/scan",
         json={"account_xpub": "xprv" + "1" * 107, "fingerprint": "deadbeef"},
         headers={"Origin": "http://testserver"},
     )
@@ -109,7 +109,7 @@ def test_datum_status_returns_worker_and_template_data(monkeypatch):
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
     client = TestClient(main.app)
-    response = client.get("/api/datum/status")
+    response = client.get("/knatum-api/datum/status")
 
     assert response.status_code == 200
     data = response.json()

@@ -1,13 +1,13 @@
 # Knatum — integrated Knettermans Umbrel workspace
 
-Knatum opens directly into the original Knettermans Knots dashboard on port 3000. It runs its own isolated BLAKE2b Knots node, DATUM Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
+Knatum opens directly into the original Knettermans Knots dashboard, with an integrated top navigation for Datum, Watch-only Wallet and Offline Signer. It runs its own isolated BLAKE2b Knots node, DATUM Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
 
 The Wallet Generator is intentionally deferred. The web wallet is watch-only. Signing remains on the separate Android Knettermans Offline Signer; the signer panel in Knatum is a handoff guide, not an embedded browser signer.
 
 ## Service layout and startup
 
-- Umbrel's app proxy points directly to Knatum's Knots container at `APP_KNATUM_KNOTS_NODE_IP:3000`, the same dashboard endpoint used by the standalone Knettermans Knots app.
-- The Knatum web landing page and its reverse-proxy iframe are not in the startup path. Opening the app goes straight to Knots.
+- Umbrel's app proxy points to Knatum's lightweight web gateway. At `/`, the gateway transparently proxies the original Knots dashboard at its root path and adds only a compact navigation bar; it does not use an iframe.
+- Datum is available at `/datum/`, and the Watch-only Wallet and Offline Signer handoff are available from the same navigation.
 - Knots, Tor, I2P and Datum are ordinary always-on Compose services. There are no Compose profiles whose propagation could accidentally leave the node out of the startup.
 - Knots uses its own data at `app-data/knettermans-knatum/data/knots`; Datum uses its own settings directory. The old standalone apps are not mounted, stopped, changed or reused.
 
@@ -28,8 +28,8 @@ When Knatum runs its own services:
 
 | Service | Host port | Container port |
 |---|---:|---:|
-| Knots dashboard | Umbrel app proxy → Knots container | 3000 |
-| Knatum web workspace | Internal service only; not the app entry point | 8080 |
+| Knots dashboard | Umbrel app proxy → Knatum gateway → Knots container | 3000 |
+| Knatum gateway and wallet workspace | Umbrel app proxy | 8080 |
 | Datum API | Internal service | 7153 |
 | Knots P2P | 19446 | 18446 |
 | Knots RPC | 19447 | 18447 |
@@ -38,7 +38,7 @@ When Knatum runs its own services:
 
 When existing Knettermans services are reused, their existing ports remain unchanged (Knots P2P/RPC 18446/18447; Datum Stratum 23338). When the PaulsCode BLAKE2b pair is reused, its existing ports remain unchanged (Knots P2P/RPC 18444/18443; Datum Stratum 23336).
 
-The app proxy connects directly to the Knots dashboard; there is no intermediate reverse proxy or injected return link. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
+The Knatum gateway preserves Knots at the root URL, routes Datum under `/datum/`, and keeps its wallet API under `/knatum-api/` to avoid colliding with Knots' own `/api/` endpoints. Datum's pre-start hook writes the bundled Knots RPC address, username and password into its own settings file. The browser wallet uses the same bundled Knots RPC endpoint and credentials. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
 
 ## Bundled-node defaults
 
