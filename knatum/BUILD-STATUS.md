@@ -50,13 +50,15 @@ The Knots and Datum images are separate Knettermans-owned images, not a single c
 
 ## Validation still required
 
-No successful CI run, multi-architecture web image publication, Umbrel installation, live Electrum scan, Android PSBT round trip, regtest broadcast or live-node migration test has been verified from this branch.
+The GitHub Actions run for commit `9868beda14cd7cf5dbb231752f54c429762525d2` completed successfully: manifest/Compose validation, two server-security tests, browser bundle build, and the multi-architecture Docker build/push all passed. This published the Knatum web image tags `0.1.0` and that commit SHA to GHCR. A later manifest-port correction and migration-script permission guard are in the branch; a fresh build is running for the current branch head.
 
-The workflow `.github/workflows/knatum-build.yml` is committed, but its run status has not been confirmed. It validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes the web image to GHCR.
+No Umbrel installation, live Electrum scan, Android PSBT round trip, regtest broadcast or live-node migration test has been verified from this branch.
+
+The workflow `.github/workflows/knatum-build.yml` validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes amd64/arm64 web images to GHCR. One complete successful run is verified; the latest branch-head run remains to be confirmed.
 
 Before treating this as installable:
-1. Run the GitHub Actions validation and build; fix all failures.
-2. Confirm the new GHCR web image exists and is readable by Umbrel. Confirm the existing Knots and Datum packages are also pullable.
+1. Re-run GitHub Actions against the current branch head after the latest store-layout, manifest-port and migration-script changes.
+2. Confirm the GHCR web image and the existing Knots and Datum packages are readable by Umbrel.
 3. Test dashboard reverse-proxy routes and node RPC access.
 4. Test Electrum scan, address derivation, PSBT creation, Android offline signing, Knots finalization and broadcast on regtest.
 5. Test migration using a copy of the user's existing pruned chain directory; verify it opens without a full resync.
