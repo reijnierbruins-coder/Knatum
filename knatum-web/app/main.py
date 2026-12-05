@@ -10,6 +10,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import urllib.error
@@ -228,6 +229,17 @@ async def security_headers(request: Request, call_next):
 
 
 
+def add_knatum_return_link(html: str) -> str:
+    """Add a plain, CSP-safe way back to the Knatum workspace."""
+    if 'id="knatum-return-nav"' in html:
+        return html
+    nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/">← Back to Knatum</a></nav>'
+    body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
+    if body:
+        return html[:body.end()] + nav + html[body.end():]
+    return nav + html
+
+
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -255,6 +267,8 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 body = body.replace('href="' + root, 'href="' + prefix + root)
                 body = body.replace('src="' + root, 'src="' + prefix + root)
                 body = body.replace("url(" + root, "url(" + prefix + root)
+            if "text/html" in content_type:
+                body = add_knatum_return_link(body)
             content = body.encode("utf-8")
         except UnicodeDecodeError:
             pass

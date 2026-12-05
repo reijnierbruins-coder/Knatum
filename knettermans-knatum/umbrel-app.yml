@@ -1,14 +1,14 @@
-manifestVersion: 1
+manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.1"
+version: "0.1.2"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
-  One Knettermans app combining the BLAKE2b Bitcoin Knots node, DATUM Gateway,
-  and the Knatum wallet workspace. The node and gateway use Knettermans-owned
-  GHCR images. The browser prepares watch-only PSBTs; signing remains on the Android
-  offline signer, which is the recommended air-gapped option.
+  One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
+  watch-only wallet. Reuses compatible Knettermans or PaulsCode BLAKE2b node
+  services already installed on Umbrel; otherwise starts its own services.
+  Signing remains on the separate Android Knettermans Offline Signer.
 developer: Knettermans
 submitter: Knettermans
 submission: https://github.com/reijnierbruins-coder/Knatum
@@ -25,8 +25,10 @@ gallery:
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Fixes first installation by generating the Tor control env file before Docker
-  Compose pulls images. No existing Knots or Datum data is copied or changed.
+  Reuses compatible existing BLAKE2b Knots and Datum apps instead of starting
+  duplicate services or claiming their host ports. Fixes bundled pruned-node
+  defaults, repairs stale node RPC configuration, starts Tor before the bundled node,
+  and adds dashboard return navigation and wallet section links.
 
 backupIgnore:
   - data/knots/blocks

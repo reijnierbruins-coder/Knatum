@@ -10,22 +10,22 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="top-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div><div class="brand-right"><div class="wallet-mini-logos"><button type="button" class="wallet-shortcut" data-tab="watch" aria-label="Open watch-only wallet"><img src="/assets/logos/watch-only.webp" alt="Watch-only wallet"></button><button type="button" class="wallet-shortcut" data-tab="signer" aria-label="Open offline signer handoff"><img src="/assets/logos/offline-signer.webp" alt="Offline signer"></button></div><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="top-logo datum-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a></div></div>
+    <div class="brand"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="top-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div><div class="brand-right"><div class="wallet-mini-logos"><a class="wallet-shortcut" href="#watch" data-tab="watch" aria-label="Open watch-only wallet"><img src="/assets/logos/watch-only.webp" alt="Watch-only wallet"></a><a class="wallet-shortcut" href="#signer" data-tab="signer" aria-label="Open offline signer handoff"><img src="/assets/logos/offline-signer.webp" alt="Offline signer"></a></div><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="top-logo datum-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a></div></div>
     <div class="node-state"><span id="node-dot" class="dot"></span><span id="node-label">Checking Knots…</span></div>
   </header>
   <main>
-    <nav class="tabs">
-      <button class="tab active" data-tab="overview">Overview</button>
-      <button class="tab" data-tab="watch">Watch-only wallet</button>
-      <button class="tab" data-tab="signer">Offline signer handoff</button>
-      <button class="tab" data-tab="security">Security</button>
+    <nav class="tabs" aria-label="Knatum sections">
+      <a class="tab active" href="#overview" data-tab="overview">Overview</a>
+      <a class="tab" href="#watch" data-tab="watch">Watch-only wallet</a>
+      <a class="tab" href="#signer" data-tab="signer">Offline signer handoff</a>
+      <a class="tab" href="#security" data-tab="security">Security</a>
     </nav>
 
     <section id="overview" class="panel active">
       <div class="hero"><p class="eyebrow">ONE NODE · ONE GATEWAY · TWO WALLET TOOLS</p><h2>Your Bitcoin workspace.</h2><p>Manage the Knettermans BLAKE2b node, mining gateway and watch-only wallet from one Umbrel app.</p></div>
       <div class="cards">
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" target="_blank" rel="noopener">Open Knots dashboard</a></article>
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill">Integrated</span></div><h3>Knettermans Datum</h3><p>DATUM Gateway dashboard and BLAKE2b Stratum endpoint.</p><div class="detail">Stratum port <strong id="stratum-port">23338</strong></div><a id="datum-link" class="button" target="_blank" rel="noopener">Open Datum dashboard</a></article>
+        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" href="/knots/" target="_blank" rel="noopener">Open Knots dashboard</a></article>
+        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill">Integrated</span></div><h3>Knettermans Datum</h3><p>DATUM Gateway dashboard and BLAKE2b Stratum endpoint.</p><div class="detail">Stratum port <strong id="stratum-port">23338</strong></div><a id="datum-link" class="button" href="/datum/" target="_blank" rel="noopener">Open Datum dashboard</a></article>
       </div>
       <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through your private Electrum server and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
       <button id="refresh-node" class="secondary">Refresh node status</button>
@@ -73,7 +73,7 @@
     <section id="signer" class="panel">
       <div class="section-head"><img class="section-logo" src="/assets/logos/offline-signer.webp" alt="Knettermans Offline Signer"><p class="eyebrow">AIR-GAPPED SIGNING</p><h2>Offline signer handoff</h2><p>The Android Knettermans Offline Signer remains the signing device. Knatum does not ask for your seed phrase.</p></div>
       <ol class="steps"><li>In Watch-only Wallet, create an unsigned PSBT and save it to a file.</li><li>Transfer that file to your Android device using your preferred secure method.</li><li>Open Knettermans Offline Signer, select the matching seed and passphrase, review every destination and amount, then sign.</li><li>Export the signed PSBT from the Android app and transfer it back to this computer.</li><li>Import the signed PSBT in the Watch-only tab. Knots validates and finalizes it before the separate broadcast confirmation.</li></ol>
-      <div class="note"><strong>Keep the Android signer offline.</strong><p>A browser signer cannot provide the same assurance as an air-gapped Android device. The seed and passphrase should never be entered into the Knatum web interface.</p></div>
+      <div class="note"><strong>This is an offline-signing handoff, not an embedded signer.</strong><p>Open the separate Knettermans Offline Signer app on your Android device to sign the exported PSBT. Knatum does not launch or execute the Android app from this browser page, and it never asks for the seed phrase or passphrase. Import the signed PSBT here only after reviewing the transaction on your phone.</p></div>
     </section>
 
     <section id="security" class="panel">
