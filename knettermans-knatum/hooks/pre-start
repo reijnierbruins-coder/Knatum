@@ -2,10 +2,9 @@
 set -euo pipefail
 
 APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")}"
-PROFILES=",${COMPOSE_PROFILES:-},"
-has_profile() { [[ "${PROFILES}" == *",${1},"* ]]; }
+# All Knatum services are unconditional. Startup never relies on Compose profile propagation.
 
-if has_profile "bundled-knots"; then
+if true; then
   KNOTS_DATA_DIR="${APP_DATA_DIR}/data/knots"
   KNOTS_SETTINGS="${KNOTS_DATA_DIR}/app/settings.json"
   mkdir -p "${KNOTS_DATA_DIR}/app" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
@@ -88,7 +87,7 @@ TORRC
   chown 1000:1000 "${APP_DATA_DIR}/torrc"
 fi
 
-if has_profile "bundled-datum"; then
+if true; then
   DATUM_DIR="${APP_DATA_DIR}/data/datum"
   DATUM_CONFIG="${DATUM_DIR}/settings/datum_gateway_config.json"
   mkdir -p "${DATUM_DIR}/settings"
@@ -149,7 +148,7 @@ if has_profile "bundled-knots"; then
     if [[ ! -f "${HIDDEN_SERVICE_FILE}" ]]; then
       echo "Knatum: Tor RPC hidden service was not ready after 10 seconds; continuing with the full app start."
     fi
-    "${APP_SCRIPT}" compose "${APP_ID}" up --detach knots || echo "Knatum: early Knots start failed; the full Compose start will retry."
+    "${APP_SCRIPT}" compose "${APP_ID}" up --detach app || echo "Knatum: early Knots start failed; the full Compose start will retry."
   else
     echo "Knatum: app-script was not found; relying on the normal Compose start."
   fi
