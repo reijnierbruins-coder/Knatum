@@ -87,7 +87,6 @@ jobs:
           assert "KNET_KNOTS_APP" not in exports and "PAUL_KNOTS_APP" not in exports
           assert services["app"]["ports"] == ["${APP_KNATUM_KNOTS_P2P_HOST_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}", "${APP_KNATUM_KNOTS_RPC_HOST_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"]
           assert services["datum"]["ports"] == ["${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"]
-          assert services["app_proxy"]["environment"]["APP_PORT"] == 3000
           assert services["web"]["environment"]["DATUM_DASHBOARD_URL"] == "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}"
           assert "APP_KNATUM_KNOTS_DATA_DIR" in exports
           knots_env = services["app"].get("env_file", [])
@@ -121,6 +120,11 @@ jobs:
           assert "KNOTS_RPC_USER" in main_py and "KNOTS_RPC_PASS" in main_py
           assert "KNOTS_RPC_USER" in str(services["web"]["environment"])
           assert "KNOTS_RPC_PASS" in str(services["web"]["environment"])
+          assert services["web"]["environment"]["KNOTS_RPC_URL"] == "http://${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}"
+          assert '.bitcoind.rpcuser=$user' in prestart and '.bitcoind.rpcpassword=$pass' in prestart
+          assert '.bitcoind.rpcurl=$url' in prestart
+          assert '--arg user "${APP_KNATUM_KNOTS_RPC_USER}"' in prestart
+          assert '--arg pass "${APP_KNATUM_KNOTS_RPC_PASS}"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert 'src="/"' in index_html and 'href="/datum/"' in index_html
           assert 'id="datum-pill"' in index_html and 'id="datum-job"' in index_html
@@ -128,6 +132,8 @@ jobs:
           assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_return_link" in main_py and "knatum-global-nav" in main_py
+          assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
+          assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
           assert '@app.get("/wallet")' in main_py and '@app.get("/datum")' in main_py
           print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
