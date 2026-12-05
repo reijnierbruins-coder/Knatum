@@ -59,7 +59,8 @@ jobs:
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "knots", "datum", "tor", "i2pd_daemon"} <= set(services)
-          assert services["web"]["image"] == "ghcr.io/reijnierbruins-coder/knatum:0.1.4"
+          expected_image = f"ghcr.io/reijnierbruins-coder/knatum:{manifest['version']}"
+          assert services["web"]["image"] == expected_image, f"Compose image {services['web']['image']} does not match manifest version {manifest['version']}"
           assert services["knots"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           assert services["knots"].get("profiles") == ["bundled-knots"]
@@ -150,6 +151,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read and verify release image version
+        id: release
+        if: github.event_name != 'pull_request'
+        run: |
+          VERSION="$(sed -n 's/^version: *"\\([^"]*\\)"/\\1/p' knettermans-knatum/umbrel-app.yml)"
+          IMAGE_VERSION="$(sed -n 's/^[[:space:]]*image: ghcr.io\\/reijnierbruins-coder\\/knatum:\\([^[:space:]]*\\)$/\\1/p' knettermans-knatum/docker-compose.yml)"
+          test -n "$VERSION"
+          test "$VERSION" = "$IMAGE_VERSION" || { echo "Manifest version $VERSION does not match Compose image tag $IMAGE_VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: ./knatum-web
@@ -160,7 +170,7 @@ jobs:
           sbom: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && '0.1.3') || format('manual-{0}', github.run_number) }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
