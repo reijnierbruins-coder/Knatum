@@ -52,7 +52,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.7"
+          assert manifest["version"] == "0.1.8"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -64,8 +64,8 @@ jobs:
           assert services["app"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           assert not any("profiles" in service for service in services.values()), "Knatum startup must not depend on Compose profiles"
-          assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_KNOTS_NODE_IP}"
-          assert services["app_proxy"]["environment"]["APP_PORT"] == 3000
+          assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_WEB_IP}"
+          assert services["app_proxy"]["environment"]["APP_PORT"] == 8080
           assert "APP_KNATUM_KNOTS_DATA_DIR" in str(services["web"]["volumes"])
           knots_ports = str(services["app"].get("ports", []))
           exports = Path("knettermans-knatum/exports.sh").read_text()
@@ -116,18 +116,20 @@ jobs:
           assert 'href="#watch"' in index_html and 'href="#signer"' in index_html
           assert "Electrum" not in index_html and "electrum" not in index_html
           app_js = Path("knatum-web/app/static/app.js").read_text()
-          assert "/api/wallet/scan" in app_js and "/api/electrum/" not in app_js
+          assert "/knatum-api/wallet/scan" in app_js and "/api/electrum/" not in app_js
           assert "scantxoutset" in main_py and "getdescriptorinfo" in main_py
           assert "KNOTS_RPC_USER" in main_py and "KNOTS_RPC_PASS" in main_py
           assert "KNOTS_RPC_USER" in str(services["web"]["environment"])
           assert "KNOTS_RPC_PASS" in str(services["web"]["environment"])
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert 'src="/knots/"' in index_html and 'src="/datum/"' in index_html
+          assert 'src="/"' in index_html and 'href="/datum/"' in index_html
           assert 'id="datum-pill"' in index_html and 'id="datum-job"' in index_html
-          assert "DATUM_API_URL" in main_py and "/api/datum/status" in main_py
-          assert "getDatumStatus" in app_js and 'activateTab("knots")' in app_js
+          assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
+          assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
           assert "setDashboardLinks" not in app_js
-          assert "add_knatum_return_link" in main_py
+          assert "add_knatum_return_link" in main_py and "knatum-global-nav" in main_py
+          assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
+          assert '@app.get("/wallet")' in main_py and '@app.get("/datum")' in main_py
           print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
           PY
       - name: Check shell hook syntax
@@ -193,10 +195,11 @@ jobs:
           cleanup() { docker rm -f knatum-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8080/api/health >/tmp/knatum-health.json; then break; fi
+            if curl -fsS http://127.0.0.1:8080/knatum-api/health >/tmp/knatum-health.json; then break; fi
             sleep 2
           done
           test -s /tmp/knatum-health.json
           cat /tmp/knatum-health.json
-          curl -fsS http://127.0.0.1:8080/ | grep -q "Knatum"
+          curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
+          curl -fsS http://127.0.0.1:8080/assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/assets/app.js >/dev/null
