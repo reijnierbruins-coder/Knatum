@@ -24,7 +24,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 STATIC = Path(__file__).resolve().parent / "static"
-RPC_URL = os.environ.get("KNOTS_RPC_URL", "http://10.21.21.70:18457").rstrip("/")
+RPC_URL = os.environ.get("KNOTS_RPC_URL", "http://10.21.21.70:18447").rstrip("/")
 RPC_COOKIE_FILE = os.environ.get("KNOTS_RPC_COOKIE_FILE", "/run/knots/.cookie")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
