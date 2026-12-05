@@ -106,6 +106,9 @@ jobs:
           app_js = Path("knatum-web/app/static/app.js").read_text()
           assert "/api/wallet/scan" in app_js and "/api/electrum/" not in app_js
           assert "scantxoutset" in main_py and "getdescriptorinfo" in main_py
+          assert "KNOTS_RPC_USER" in main_py and "KNOTS_RPC_PASS" in main_py
+          assert "KNOTS_RPC_USER" in str(services["web"]["environment"])
+          assert "KNOTS_RPC_PASS" in str(services["web"]["environment"])
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert 'href="/knots/"' in index_html and 'href="/datum/"' in index_html
           assert "add_knatum_return_link" in main_py
