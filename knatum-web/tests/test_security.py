@@ -31,7 +31,7 @@ def test_cross_origin_request_rejected():
 def test_dashboard_proxy_adds_a_return_link():
     html = "<!doctype html><html><body class='dashboard'><main>Knots</main></body></html>"
     result = add_knatum_return_link(html)
-    assert '<a href="/">← Back to Knatum</a>' in result
+    assert '<a href="/" target="_top">← Back to Knatum</a>' in result
     assert result.index('id="knatum-return-nav"') < result.index("<main>")
 
 
@@ -53,6 +53,11 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     css = (static / "styles.css").read_text()
     assert 'href="#watch"' in html
     assert 'href="#signer"' in html
-    assert 'href="/knots/"' in html
-    assert 'href="/datum/"' in html
+    assert 'src="/knots/"' in html
+    assert 'src="/datum/"' in html
+    assert 'href="#knots"' in html
+    assert 'href="#datum"' in html
+    app_js = (static / "app.js").read_text()
+    assert 'activateTab("knots")' in app_js
+    assert "setDashboardLinks" not in app_js
     assert ".panel:target{display:block}" in css
