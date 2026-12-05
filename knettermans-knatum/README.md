@@ -28,9 +28,13 @@ The browser wallet deliberately does not request seed material. The Android app 
 
 The Knots and Datum dashboards are reverse-proxied through the Umbrel app proxy. Knots RPC remains published on the established LAN port 18447 for the existing Android watch-only wallet and other local clients; protect it with the existing RPC credentials and firewall. The web container reads the node cookie through a read-only mount. Electrum destinations are restricted to private/LAN or Tailscale IP ranges.
 
+## Tor control authentication
+
+The Tor control password is generated locally by the app's `pre-start` hook on the Umbrel host and stored in the app-data directory with restrictive permissions. The same generated secret is loaded into the Knots container through a private Compose `env_file`; Tor receives only its derived `HashedControlPassword`. No fixed control password or fixed password hash is shipped in the repository. Keep the app-data directory private and backed up.
+
 ## Images
 
-Knots and Datum use Knettermans-owned GHCR images. The web image is built from `knatum-web/` and published by `.github/workflows/knatum-build.yml`. Tor and i2pd are pinned infrastructure images. Existing source pins and upstream attribution are recorded in the root app-store snapshot README.
+Knots and Datum use Knettermans-owned GHCR images. The web image is built from `knatum-web/` and published by `.github/workflows/knatum-build.yml`. Tor and i2pd are pinned infrastructure images.
 
 ## Existing node migration
 
@@ -49,7 +53,7 @@ The script copies data and settings only. It never deletes or edits the source. 
 
 ## Community App Store
 
-Umbrel reads the app definitions from the repository's default branch. The current development branch is `knatum/standalone-build`; merge it to the default branch before adding `https://github.com/reijnierbruins-coder/Knatum` as a community store. The repository and GHCR packages must be readable by the Umbrel host (public, or otherwise authenticated in a supported way).
+Umbrel reads app definitions from the repository root. The `knettermans-knatum/` directory is therefore a sibling of `umbrel-app-store.yml`. Once this branch is merged to `main`, add `https://github.com/reijnierbruins-coder/Knatum` as a community store in Umbrel. The repository and GHCR packages must be readable by the Umbrel host.
 
 ## Release caution
 
