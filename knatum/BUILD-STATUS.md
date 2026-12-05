@@ -50,11 +50,13 @@ The Knots and Datum images are separate Knettermans-owned images, not a single c
 
 ## Validation still required
 
-The GitHub Actions run for commit `9868beda14cd7cf5dbb231752f54c429762525d2` completed successfully: manifest/Compose validation, two server-security tests, browser bundle build, and the Docker build/push for `linux/amd64` passed. This published the Knatum web image tags `0.1.0` and that commit SHA to GHCR. The workflow was subsequently expanded back to `linux/amd64,linux/arm64` and gained a container smoke test; the current branch-head run is still in progress.
+The GitHub Actions run for commit `9868beda14cd7cf5dbb231752f54c429762525d2` completed successfully and published the initial `linux/amd64` Knatum web image. A later run for commit `49aac069fe2a8d6d4b5307fce84c98b88fe91a68` also completed successfully: the container was pulled from GHCR, started, and passed HTTP health, dashboard HTML and bundled-JavaScript smoke checks. Its published OCI image-index digest was `sha256:0f02a6b7bbf00aff6815c51cd104d737d5b14dcd6e45ee4b0d2419b696cc8620`.
+
+Since then, the Electrum host allowlist was tightened to explicit private/Tailscale ranges and the security suite expanded to five tests. Those validation tests pass on the current branch; a fresh image build and a CI check for both amd64 and arm64 manifests are still running.
 
 No Umbrel installation, live Electrum scan, Android PSBT round trip, regtest broadcast or live-node migration test has been verified from this branch.
 
-The workflow `.github/workflows/knatum-build.yml` validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes web images to GHCR. One successful `linux/amd64` image publication is verified; the current multi-architecture build and container smoke test remain to be confirmed.
+The workflow `.github/workflows/knatum-build.yml` validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes web images to GHCR. One successful image publication and runtime smoke test are verified; the latest security changes and explicit amd64/arm64 manifest check are pending a final CI run.
 
 Before treating this as installable:
 1. Re-run GitHub Actions against the current branch head after the latest store-layout, manifest-port and migration-script changes.
