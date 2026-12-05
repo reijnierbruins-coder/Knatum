@@ -10,29 +10,32 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="top-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div><div class="brand-right"><div class="wallet-mini-logos"><a class="wallet-shortcut" href="#watch" data-tab="watch" aria-label="Open watch-only wallet"><img src="/assets/logos/watch-only.webp" alt="Watch-only wallet"></a><a class="wallet-shortcut" href="#signer" data-tab="signer" aria-label="Open offline signer handoff"><img src="/assets/logos/offline-signer.webp" alt="Offline signer"></a></div><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="top-logo datum-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a></div></div>
+    <div class="brand"><a class="brand-shortcut" href="#knots" data-tab="knots" aria-label="Open Knettermans Knots dashboard"><img class="top-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div><div class="brand-right"><div class="wallet-mini-logos"><a class="wallet-shortcut" href="#watch" data-tab="watch" aria-label="Open watch-only wallet"><img src="/assets/logos/watch-only.webp" alt="Watch-only wallet"></a><a class="wallet-shortcut" href="#signer" data-tab="signer" aria-label="Open offline signer handoff"><img src="/assets/logos/offline-signer.webp" alt="Offline signer"></a></div><a class="brand-shortcut" href="#datum" data-tab="datum" aria-label="Open Knettermans Datum dashboard"><img class="top-logo datum-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a></div></div>
     <div class="node-state"><span id="node-dot" class="dot"></span><span id="node-label">Checking Knots…</span></div>
   </header>
   <main>
     <nav class="tabs" aria-label="Knatum sections">
-      <a class="tab active" href="#overview" data-tab="overview">Overview</a>
+      <a class="tab" href="#overview" data-tab="overview">Overview</a>
       <a class="tab" href="#watch" data-tab="watch">Watch-only wallet</a>
       <a class="tab" href="#signer" data-tab="signer">Offline signer handoff</a>
       <a class="tab" href="#security" data-tab="security">Security</a>
     </nav>
 
-    <section id="overview" class="panel active">
+    <section id="knots" class="panel dashboard-panel active"><iframe src="/knots/" title="Knettermans Knots dashboard" loading="eager"></iframe></section>
+    <section id="datum" class="panel dashboard-panel"><iframe src="/datum/" title="Knettermans Datum dashboard" loading="lazy"></iframe></section>
+
+    <section id="overview" class="panel">
       <div class="hero"><p class="eyebrow">ONE NODE · ONE GATEWAY · TWO WALLET TOOLS</p><h2>Your Bitcoin workspace.</h2><p>Manage the Knettermans BLAKE2b node, mining gateway and watch-only wallet from one Umbrel app.</p></div>
       <div class="cards">
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" href="/knots/" target="_blank" rel="noopener">Open Knots dashboard</a></article>
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill" id="datum-pill">Checking</span></div><h3>Knettermans Datum</h3><p id="datum-summary">Checking DATUM Gateway connection…</p><div class="stats"><div><b id="datum-connections">—</b><small>Workers</small></div><div><b id="datum-hashrate">—</b><small>Hashrate</small></div><div><b id="datum-reward">—</b><small>Template reward</small></div><div><b id="datum-shares">—</b><small>Shares A/R</small></div></div><div class="detail" id="datum-job">Current block template: checking…</div><div class="detail">Stratum port <strong id="stratum-port">23338</strong></div><a id="datum-link" class="button" href="/datum/" target="_blank" rel="noopener">Open Datum dashboard</a></article>
+        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" href="#knots" data-tab="knots">Open Knots dashboard</a></article>
+        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill" id="datum-pill">Checking</span></div><h3>Knettermans Datum</h3><p id="datum-summary">Checking DATUM Gateway connection…</p><div class="stats"><div><b id="datum-connections">—</b><small>Workers</small></div><div><b id="datum-hashrate">—</b><small>Hashrate</small></div><div><b id="datum-reward">—</b><small>Template reward</small></div><div><b id="datum-shares">—</b><small>Shares A/R</small></div></div><div class="detail" id="datum-job">Current block template: checking…</div><div class="detail">Stratum port <strong id="stratum-port">23338</strong></div><a id="datum-link" class="button" href="#datum" data-tab="datum">Open Datum dashboard</a></article>
       </div>
       <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through the installed Knettermans Knots RPC and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
       <button id="refresh-node" class="secondary">Refresh node status</button>
     </section>
 
     <section id="watch" class="panel">
-      <div class="section-head"><img class="section-logo" src="/assets/logos/watch-only.webp" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to the installed Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
+      <div class="section-head"><img class="section-logo" src="/assets/logos/watch-only.webp" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to Knatum’s own Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
       <article class="card">
         <div class="form-grid">
           <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"></label>
@@ -79,8 +82,8 @@
         <li>The web wallet accepts only an account xpub and master fingerprint; it never accepts a mnemonic, passphrase, xprv or signing key.</li>
         <li>Transaction construction sets unified SIGHASH_ALL (0x21) on every input, matching the Knettermans Offline Signer policy.</li>
         <li>The Android Offline Signer performs signing locally and should remain air-gapped.</li>
-        <li>The Knots RPC cookie is mounted read-only into the server container. RPC is not published to the host.</li>
-        <li>Wallet scanning uses the installed Knettermans Knots RPC. Full spent-transaction history is not included.</li>
+        <li>Knatum’s own Knots RPC cookie is mounted read-only into the web container. RPC is not exposed through the app proxy.</li>
+        <li>Wallet scanning uses Knatum’s own Knots RPC. Full spent-transaction history is not included.</li>
         <li>Knots finalizes the imported signed PSBT and checks it against the mempool before the user can broadcast.</li>
       </ul><p class="warning">The web workspace has not yet undergone an independent security audit. Keep the offline Android signer for real funds.</p></article>
     </section>
