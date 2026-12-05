@@ -9,7 +9,7 @@ services:
   web:
     image: ghcr.io/reijnierbruins-coder/knatum:0.1.0
     restart: on-failure
-    user: "10001:10001"
+    user: "1000:1000"
     environment:
       KNOTS_RPC_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}"
       KNOTS_RPC_COOKIE_FILE: /run/knots/.cookie
