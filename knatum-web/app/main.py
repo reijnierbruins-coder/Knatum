@@ -31,7 +31,7 @@ KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
-app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
+app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
@@ -113,14 +113,14 @@ def add_knatum_return_link(html: str) -> str:
     """Inject navigation while leaving the original dashboard as the page."""
     if 'id="knatum-global-nav"' in html:
         return html
-    stylesheet = '<link rel="stylesheet" href="/assets/nav.css">'
+    stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
     nav = (
         '<nav id="knatum-global-nav" aria-label="Knatum navigation">'
-        '<a href="/" aria-label="Knettermans Knots"><img src="/assets/logos/knots.jpg" alt="Knots"><span>Knots</span></a>'
-        '<a href="/datum/" aria-label="Knettermans Datum"><img src="/assets/logos/datum.jpg" alt="Datum"><span>Datum</span></a>'
+        '<a href="/" aria-label="Knettermans Knots"><img src="/knatum-assets/logos/knots.jpg" alt="Knots"><span>Knots</span></a>'
+        '<a href="/datum/" aria-label="Knettermans Datum"><img src="/knatum-assets/logos/datum.jpg" alt="Datum"><span>Datum</span></a>'
         '<span class="knatum-nav-spacer"></span>'
-        '<a class="knatum-nav-small" href="/wallet#watch" aria-label="Watch-only wallet"><img src="/assets/logos/watch-only.webp" alt="Watch-only"><span>Wallet</span></a>'
-        '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
+        '<a class="knatum-nav-small" href="/wallet#watch" aria-label="Watch-only wallet"><img src="/knatum-assets/logos/watch-only.webp" alt="Watch-only"><span>Wallet</span></a>'
+        '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/knatum-assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
         '</nav>'
     )
     html = re.sub(r"</head>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
