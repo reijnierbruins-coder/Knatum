@@ -51,7 +51,7 @@ jobs:
           manifest = yaml.safe_load(manifest_path.read_text())
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
-          assert manifest["version"] == "0.1.0"
+          assert manifest["version"] == "0.1.1"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -74,17 +74,23 @@ jobs:
           knots_env = services["knots"].get("env_file", [])
           assert any("tor-control.env" in str(item) for item in knots_env), "Tor secret must be loaded from generated env file"
           assert "TOR_CONTROL_PASSWORD" not in str(services["knots"].get("environment", {})), "Do not hard-code Tor control password"
+          preinstall_path = Path("knettermans-knatum/hooks/pre-install")
+          assert preinstall_path.is_file(), "pre-install must create tor-control.env before compose pull"
+          assert preinstall_path.stat().st_mode & 0o111, "pre-install hook must be executable"
+          preinstall = preinstall_path.read_text()
           prestart = Path("knettermans-knatum/hooks/pre-start").read_text()
           torrc = Path("knettermans-knatum/torrc.template").read_text()
+          assert "openssl rand -hex 32" in preinstall
+          assert "tor-control.env" in preinstall
           assert "openssl rand -hex 32" in prestart
           assert "tor-control.env" in prestart
           assert "HashedControlPassword" in prestart
           assert "HashedControlPassword" not in torrc or "$TOR_CONTROL_HASH" in torrc
-          assert "39AF5EEFA4FC1D986022FDFB13663669" not in prestart + torrc
-          print("Knatum Umbrel manifest, store layout and service topology validated.")
+          assert "39AF5EEFA4FC1D986022FDFB13663669" not in preinstall + prestart + torrc
+          print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
           PY
       - name: Check shell hook syntax
-        run: bash -n knettermans-knatum/hooks/pre-start knettermans-knatum/exports.sh
+        run: bash -n knettermans-knatum/hooks/pre-install knettermans-knatum/hooks/pre-start knettermans-knatum/exports.sh
       - name: Test server security helpers
         env:
           PYTHONPATH: knatum-web

@@ -30,7 +30,7 @@ The Knots and Datum dashboards are reverse-proxied through the Umbrel app proxy.
 
 ## Tor control authentication
 
-The Tor control password is generated locally by the app's `pre-start` hook on the Umbrel host and stored in the app-data directory with restrictive permissions. The same generated secret is loaded into the Knots container through a private Compose `env_file`; Tor receives only its derived `HashedControlPassword`. No fixed control password or fixed password hash is shipped in the repository. Keep the app-data directory private and backed up.
+The Tor control password is generated locally by the app's `pre-install` hook on the Umbrel host and stored in the app-data directory with restrictive permissions. This happens before Docker Compose pulls images because Compose validates the Knots service's `env_file` during the pull step. The `pre-start` hook validates the same file and derives Tor's `HashedControlPassword`. No fixed control password or fixed password hash is shipped in the repository. Keep the app-data directory private and backed up.
 
 ## Images
 

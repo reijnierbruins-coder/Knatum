@@ -2,7 +2,7 @@ manifestVersion: 1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.0"
+version: "0.1.1"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans app combining the BLAKE2b Bitcoin Knots node, DATUM Gateway,
@@ -25,9 +25,8 @@ gallery:
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Initial integrated Knatum app-store package. Includes the Knettermans Knots
-  node, Knettermans Datum gateway and Knatum web workspace. Use the documented
-  migration procedure before moving an existing node data directory.
+  Fixes first installation by generating the Tor control env file before Docker
+  Compose pulls images. No existing Knots or Datum data is copied or changed.
 
 backupIgnore:
   - data/knots/blocks
