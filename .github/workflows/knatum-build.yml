@@ -1,6 +1,13 @@
 name: Knatum validation and web image
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "knatum-web/**"
+      - "knettermans-knatum/**"
+      - ".github/workflows/knatum-build.yml"
   push:
     branches:
       - knatum/standalone-build
