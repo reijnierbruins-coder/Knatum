@@ -28,9 +28,9 @@ When Knatum runs its own services:
 
 | Service | Host port | Container port |
 |---|---:|---:|
-| Knatum web workspace | Umbrel app proxy | 8080 |
-| Knots dashboard | via Knatum app proxy at `/knots/` | 3000 |
-| Datum dashboard/API | via Knatum app proxy at `/datum/` | 7153 |
+| Knots dashboard | Umbrel app proxy → Knots container | 3000 |
+| Knatum web workspace | Internal service only; not the app entry point | 8080 |
+| Datum API | Internal service | 7153 |
 | Knots P2P | 19446 | 18446 |
 | Knots RPC | 19447 | 18447 |
 | Knots whitebind | internal only | 18448 |
