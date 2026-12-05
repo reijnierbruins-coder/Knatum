@@ -20,7 +20,7 @@ ENV
   [[ "${COMPOSE_PROFILES}" == "bundled-knots,bundled-datum" ]]
   [[ "${APP_KNATUM_KNOTS_NODE_IP}" == "10.21.21.70" ]]
   [[ "${APP_KNATUM_DATUM_IP}" == "10.21.21.71" ]]
-  [[ "${APP_KNATUM_KNOTS_P2P_PORT}" == "18446" ]]
+  [[ "${APP_KNATUM_KNOTS_P2P_PORT}" == "19446" ]]
   [[ "${APP_KNATUM_KNOTS_P2P_HOST_PORT}" == "19446" ]]
   [[ "${APP_KNATUM_KNOTS_RPC_HOST_PORT}" == "19447" ]]
   [[ "${APP_KNATUM_DATUM_STRATUM_HOST_PORT}" == "24338" ]]
