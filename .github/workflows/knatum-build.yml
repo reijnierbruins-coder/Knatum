@@ -126,7 +126,7 @@ jobs:
           assert '--arg user "${APP_KNATUM_KNOTS_RPC_USER}"' in prestart
           assert '--arg pass "${APP_KNATUM_KNOTS_RPC_PASS}"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert 'src="/"' in index_html and 'href="/datum/"' in index_html
+          assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/"' in index_html
           assert 'id="datum-pill"' in index_html and 'id="datum-job"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
