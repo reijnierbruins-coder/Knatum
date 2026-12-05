@@ -82,9 +82,9 @@ jobs:
           assert "HashedControlPassword" not in torrc or "$TOR_CONTROL_HASH" in torrc
           assert "39AF5EEFA4FC1D986022FDFB13663669" not in prestart + torrc
           print("Knatum Umbrel manifest, store layout and service topology validated.")
+          PY
       - name: Check shell hook syntax
         run: bash -n knettermans-knatum/hooks/pre-start knettermans-knatum/exports.sh
-          PY
       - name: Test server security helpers
         env:
           PYTHONPATH: knatum-web
