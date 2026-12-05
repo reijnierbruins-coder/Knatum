@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.4"
+version: "0.1.5"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -25,9 +25,9 @@ gallery:
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Watch-only wallet scans current UTXOs directly through the installed Knettermans
-  Knots RPC. Removes Electrum host/port settings and the Electrum client. Existing
-  node reuse and Datum integration are preserved.
+  Standalone Knatum stack with its own Knots node and DATUM Gateway. Knots is the
+  default screen; Knots and Datum dashboards are embedded through Knatum, with
+  wallet tools accessible from the top logos.
 
 backupIgnore:
   - data/knots/blocks
