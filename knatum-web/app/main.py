@@ -29,6 +29,7 @@ RPC_PASS = os.environ.get("KNOTS_RPC_PASS", "")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
+DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
@@ -209,11 +210,59 @@ def health():
 
 @app.get("/api/node/status")
 def node_status():
-    chain = rpc("getblockchaininfo")
-    network = rpc("getnetworkinfo")
-    mempool = rpc("getmempoolinfo")
+    # Keep dashboard checks short; optional metrics must not block node reachability.
+    chain = rpc("getblockchaininfo", timeout=5)
+    try:
+        network = rpc("getnetworkinfo", timeout=3)
+    except HTTPException:
+        network = {}
+    try:
+        mempool = rpc("getmempoolinfo", timeout=3)
+    except HTTPException:
+        mempool = {}
     return {"chain": chain, "network": {"connections": network.get("connections"), "subversion": network.get("subversion")},
             "mempool": {"size": mempool.get("size"), "bytes": mempool.get("bytes")}}
+
+@app.get("/api/datum/status")
+async def datum_status():
+    """Read-only DATUM health and current block-template summary."""
+    try:
+        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
+            response = await client.get(DATUM_API_URL)
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+                raise ValueError("Unexpected DATUM widget response")
+
+            stats = {}
+            for item in payload["items"]:
+                if isinstance(item, dict) and item.get("title"):
+                    stats[str(item["title"])] = {
+                        "text": str(item.get("text", "")),
+                        "subtext": str(item.get("subtext", "")),
+                    }
+
+            job = None
+            api_root = DATUM_API_URL.rsplit("/", 1)[0]
+            try:
+                job_response = await client.get(api_root + "/v1/current_stratum_job")
+                if job_response.status_code == 200:
+                    candidate = job_response.json()
+                    if isinstance(candidate, dict) and not candidate.get("error"):
+                        block_value = candidate.get("block_value")
+                        job = {
+                            "height": candidate.get("block_height"),
+                            "reward_xbt": (Decimal(str(block_value)) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
+                                if block_value is not None else None,
+                            "transactions": candidate.get("tx_count"),
+                        }
+            except (httpx.HTTPError, ValueError, TypeError):
+                # The optional JSON API may be disabled; Umbrel stats remain useful.
+                pass
+
+        return {"online": True, "stats": stats, "job": job}
+    except (httpx.HTTPError, ValueError, TypeError):
+        return {"online": False, "stats": {}, "job": None, "error": "DATUM Gateway API is not reachable"}
 
 
 @app.post("/api/wallet/scan")
