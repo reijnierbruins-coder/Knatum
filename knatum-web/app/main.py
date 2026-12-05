@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 STATIC = Path(__file__).resolve().parent / "static"
 RPC_URL = os.environ.get("KNOTS_RPC_URL", "http://10.21.21.70:18447").rstrip("/")
 RPC_COOKIE_FILE = os.environ.get("KNOTS_RPC_COOKIE_FILE", "/run/knots/.cookie")
+RPC_USER = os.environ.get("KNOTS_RPC_USER", "")
+RPC_PASS = os.environ.get("KNOTS_RPC_PASS", "")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
@@ -48,7 +50,10 @@ def rpc(method: str, params: list[Any] | None = None, timeout: float | None = No
             raise ValueError("Malformed RPC cookie")
         auth = cookie.encode()
     except OSError:
-        raise HTTPException(status_code=503, detail="Knots RPC cookie is not available") from None
+        if RPC_USER and RPC_PASS:
+            auth = f"{RPC_USER}:{RPC_PASS}".encode()
+        else:
+            raise HTTPException(status_code=503, detail="Knots RPC authentication is not configured") from None
     import base64
     payload = json.dumps({"jsonrpc": "1.0", "id": "knatum", "method": method, "params": params or []}).encode()
     request = urllib.request.Request(
@@ -199,7 +204,7 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "rpc_cookie": Path(RPC_COOKIE_FILE).is_file()}
+    return {"status": "ok", "rpc_auth_configured": Path(RPC_COOKIE_FILE).is_file() or bool(RPC_USER and RPC_PASS)}
 
 
 @app.get("/api/node/status")
