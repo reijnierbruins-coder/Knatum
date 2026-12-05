@@ -97,7 +97,7 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    if request.url.path.startswith(("/datum", "/wallet", "/knatum-api", "/assets")):
+    if request.url.path.startswith(("/wallet", "/knatum-api", "/assets")):
         return response
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -212,13 +212,6 @@ def wallet_workspace():
 @app.get("/signer")
 def signer_workspace():
     return RedirectResponse("/wallet#signer", status_code=307)
-
-
-@app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-async def knots_dashboard_proxy(path: str, request: Request):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
-    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "", path)
 
 
 @app.get("/knatum-api/health")
@@ -355,3 +348,11 @@ def broadcast_tx(body: BroadcastRequest, request: Request):
     if accepted.lower() != body.txid.lower():
         raise HTTPException(status_code=502, detail="Knots returned a different transaction ID")
     return {"txid": accepted}
+
+@app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def knots_dashboard_proxy(path: str, request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
+    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "", path)
+
+
