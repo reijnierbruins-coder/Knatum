@@ -8,7 +8,7 @@ services:
 
   # Always-on web workspace. Its cookie mount points only at Knatum's own node data (read-only).
   web:
-    image: ghcr.io/reijnierbruins-coder/knatum:0.1.5
+    image: ghcr.io/reijnierbruins-coder/knatum:0.1.6
     restart: on-failure
     user: "1000:1000"
     environment:
@@ -18,9 +18,10 @@ services:
       KNOTS_RPC_PASS: ${APP_KNATUM_KNOTS_RPC_PASS}
       KNOTS_RPC_TIMEOUT: "12"
       DATUM_STRATUM_PORT: ${APP_KNATUM_DATUM_STRATUM_PORT}
+      DATUM_API_PORT: ${APP_KNATUM_DATUM_API_PORT}
       KNOTS_DASHBOARD_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:3000"
-      DATUM_DASHBOARD_URL: "http://${APP_KNATUM_DATUM_IP}:7152"
-      DATUM_API_URL: "http://${APP_KNATUM_DATUM_IP}:7152/umbrel-api"
+      DATUM_DASHBOARD_URL: "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}"
+      DATUM_API_URL: "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}/umbrel-api"
     volumes:
       - ${APP_KNATUM_KNOTS_DATA_DIR}:/run/knots:ro
     networks:

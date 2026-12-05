@@ -1,31 +1,24 @@
 # Knatum — integrated Knettermans Umbrel workspace
 
-Knatum provides one Umbrel entry point for the BLAKE2b Knots node, DATUM Gateway and browser watch-only wallet. It detects compatible BLAKE2b node/gateway apps already installed on the Umbrel and reuses them instead of starting duplicate services. If no compatible node is found, it starts its own Knots, Tor, I2P and Datum services.
+Knatum provides one Umbrel entry point for its own isolated BLAKE2b Knots node, DATUM Gateway and browser watch-only wallet. It always runs its own Knots, Tor, I2P and Datum services; separately installed Knettermans apps are left untouched.
 
 The Wallet Generator is intentionally deferred. The web wallet is watch-only. Signing remains on the separate Android Knettermans Offline Signer; the signer panel in Knatum is a handoff guide, not an embedded browser signer.
 
 ## Node and gateway selection
 
-At app startup, `exports.sh` selects one of these modes:
+Knatum always uses its own app-data directories and bundled services:
 
-| Detected app-data directories | Knatum behavior |
+| Service | Knatum behavior |
 |---|---|
-| `knettermans-knots` | Reuses the existing Knettermans node and its RPC cookie. Starts only Knatum's Datum service unless `knettermans-datum` is also installed. |
-| `knettermans-knots` and `knettermans-datum` | Reuses both existing Knettermans services. Knatum starts only its web workspace. |
-| `paulscode-knots-blake2b` and `paulscode-datum-blake2b` | Reuses the existing PaulsCode BLAKE2b node and gateway. Knatum starts only its web workspace. |
-| No compatible BLAKE2b node | Starts the bundled Knatum Knots, Tor, I2P and Datum services. |
+| Knots and Datum | Always run in Knatum-owned containers with Knatum-owned data directories. |
+| Existing standalone apps | Remain installed and are not mounted, stopped, changed or reused. |
 
-When reusing an existing node, the node data directory is mounted into the Knatum web container read-only so it can read the RPC cookie. Knatum does not stop, restart, copy, migrate, chown or delete that node's data. The existing app remains responsible for running and synchronizing the node.
-
-If an existing node is installed but stopped, start it from Umbrel. Knatum will not launch a second node to replace it.
-
-The mode is selected from the installed app-data directory IDs. If you have renamed or manually moved an app-data directory, the automatic detection will not match it.
+Knatum does not mount, stop, restart, copy, migrate, chown or delete the data belonging to the separately installed apps.
 
 ## Wallet workflow
 
 - Import a BIP84 account xpub and its master fingerprint. Private keys and recovery phrases are never requested by the web app.
-- Connect to a private LAN or Tailscale Electrum server (Fulcrum/Frigate-compatible Electrum protocol).
-- Scan receive and change branches with the 75-address gap limit.
+- Scan the receive and change branches through Knatum's own authenticated Knots RPC UTXO scan.
 - Review addresses, transaction IDs and UTXOs; coinbase outputs use the existing maturity thresholds (6,480 confirmations before height 979920 and 25,920 from height 979920).
 - Create a BIP84 PSBT with per-input unified SIGHASH_ALL (0x21), compact witness UTXOs and BIP32 derivation metadata.
 - Save the unsigned PSBT and sign it on the Android Offline Signer. Import the signed PSBT back into Knatum.
@@ -41,15 +34,15 @@ When Knatum runs its own services:
 |---|---:|---:|
 | Knatum web workspace | Umbrel app proxy | 8080 |
 | Knots dashboard | via Knatum app proxy at `/knots/` | 3000 |
-| Datum dashboard | via Knatum app proxy at `/datum/` | 7152 |
-| Knots P2P | 18446 | 18446 |
-| Knots RPC | 18447 | 18447 |
+| Datum dashboard/API | via Knatum app proxy at `/datum/` | 7153 |
+| Knots P2P | 19446 | 18446 |
+| Knots RPC | 19447 | 18447 |
 | Knots whitebind | internal only | 18448 |
-| Datum Stratum | 23338 | 23338 |
+| Datum Stratum | 24338 | 23338 |
 
 When existing Knettermans services are reused, their existing ports remain unchanged (Knots P2P/RPC 18446/18447; Datum Stratum 23338). When the PaulsCode BLAKE2b pair is reused, its existing ports remain unchanged (Knots P2P/RPC 18444/18443; Datum Stratum 23336).
 
-The Knots and Datum dashboards are reverse-proxied through Knatum. A **Back to Knatum** link is added to their HTML dashboards. Knots RPC is not published by Knatum; in external mode, the original node app continues to own its RPC port and data.
+The Knots and Datum dashboards are reverse-proxied through Knatum. A **Back to Knatum** link is added to their HTML dashboards. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
 
 ## Bundled-node defaults
 
@@ -62,8 +55,6 @@ Tor control credentials are generated locally by the app's pre-install hook befo
 Knots and Datum use Knettermans-owned GHCR images. The web image is built from `knatum-web/` and published by `.github/workflows/knatum-build.yml`. Tor and i2pd are pinned infrastructure images.
 
 ## Deliberate data migration
-
-Automatic reuse is preferred when the existing compatible node app is installed. Do not run the migration script for that case.
 
 The optional `scripts/migrate-knots-data.sh` is only for a deliberate move to Knatum's own bundled node data directory. It requires the source Knots and Datum apps to be stopped, refuses a non-empty destination, copies rather than moves, and never deletes the source. Back up the node first and verify the copied chain before removing any old app.
 

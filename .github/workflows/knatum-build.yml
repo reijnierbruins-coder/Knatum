@@ -52,7 +52,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.5"
+          assert manifest["version"] == "0.1.6"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -75,9 +75,10 @@ jobs:
           assert any(str(p).endswith(":23338") for p in services["datum"]["ports"])
           assert "7156" not in str(services["knots"].get("ports", []))
           assert "7157" not in str(services["datum"].get("ports", []))
-          assert 'APP_KNATUM_KNOTS_RPC_PORT="19447"' in exports
-          assert 'APP_KNATUM_KNOTS_P2P_PORT="19446"' in exports
+          assert 'APP_KNATUM_KNOTS_RPC_PORT="18447"' in exports
+          assert 'APP_KNATUM_KNOTS_P2P_PORT="18446"' in exports
           assert 'APP_KNATUM_DATUM_STRATUM_PORT="24338"' in exports
+          assert 'APP_KNATUM_DATUM_API_PORT="7153"' in exports
           assert "KNET_KNOTS_APP" not in exports and "PAUL_KNOTS_APP" not in exports
           assert "COMPOSE_PROFILES" in exports
           assert 'APP_KNATUM_KNOTS_P2P_HOST_PORT="19446"' in exports
@@ -90,7 +91,7 @@ jobs:
           assert services["knots"]["ports"] == ["${APP_KNATUM_KNOTS_P2P_HOST_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}", "${APP_KNATUM_KNOTS_RPC_HOST_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"]
           assert services["datum"]["ports"] == ["${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"]
           assert services["web"]["environment"]["KNOTS_DASHBOARD_URL"] == "http://${APP_KNATUM_KNOTS_NODE_IP}:3000"
-          assert services["web"]["environment"]["DATUM_DASHBOARD_URL"] == "http://${APP_KNATUM_DATUM_IP}:7152"
+          assert services["web"]["environment"]["DATUM_DASHBOARD_URL"] == "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}"
           assert "APP_KNATUM_KNOTS_DATA_DIR" in exports
           knots_env = services["knots"].get("env_file", [])
           assert any("tor-control.env" in str(item) for item in knots_env), "Tor secret must be loaded from generated env file"
