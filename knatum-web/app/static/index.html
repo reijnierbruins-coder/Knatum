@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Knatum · Knettermans</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="coin">₿</div><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div></div>
+    <div class="node-state"><span id="node-dot" class="dot"></span><span id="node-label">Checking Knots…</span></div>
+  </header>
+  <main>
+    <nav class="tabs">
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="watch">Watch-only wallet</button>
+      <button class="tab" data-tab="signer">Offline signer handoff</button>
+      <button class="tab" data-tab="security">Security</button>
+    </nav>
+
+    <section id="overview" class="panel active">
+      <div class="hero"><p class="eyebrow">ONE NODE · ONE GATEWAY · TWO WALLET TOOLS</p><h2>Your Bitcoin workspace.</h2><p>Manage the Knettermans BLAKE2b node, mining gateway and watch-only wallet from one Umbrel app.</p></div>
+      <div class="cards">
+        <article class="card"><div class="card-head"><span class="symbol">₿</span><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" target="_blank" rel="noopener">Open Knots dashboard</a></article>
+        <article class="card"><div class="card-head"><span class="symbol">⛏</span><span class="pill">Integrated</span></div><h3>Knettermans Datum</h3><p>DATUM Gateway dashboard and BLAKE2b Stratum endpoint.</p><div class="detail">Stratum port <strong id="stratum-port">23339</strong></div><a id="datum-link" class="button" target="_blank" rel="noopener">Open Datum dashboard</a></article>
+      </div>
+      <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through your private Electrum server and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
+      <button id="refresh-node" class="secondary">Refresh node status</button>
+    </section>
+
+    <section id="watch" class="panel">
+      <div class="section-head"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. The mnemonic and private keys are never requested by this page.</p></div>
+      <article class="card">
+        <div class="form-grid">
+          <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"></label>
+          <label>Master fingerprint<input id="fingerprint" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 hex characters"></label>
+          <label>Electrum server host<input id="electrum-host" autocomplete="off" placeholder="umbrel.local or 192.168.x.x"></label>
+          <label>Electrum port<input id="electrum-port" type="number" value="50001" min="1" max="65535"></label>
+        </div>
+        <label class="checkline"><input id="electrum-tls" type="checkbox"> Use verified TLS</label>
+        <div class="inline-actions"><button id="scan-wallet" class="primary">Scan wallet</button><button id="clear-wallet" class="secondary">Clear wallet</button></div>
+        <p id="scan-status" class="muted">Uses the 75-address gap limit for both receive and change branches.</p>
+      </article>
+      <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>Transactions</small><strong id="history-count">0</strong></div></div>
+      <article class="card"><h3>Receiving addresses</h3><div id="addresses" class="result-list empty">Scan an account to display its used addresses and next receive address.</div></article>
+      <article class="card"><h3>Unspent outputs</h3><p class="muted">Select the outputs to spend. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card">
+        <h3>Create unsigned transaction</h3>
+        <div class="form-grid">
+          <label>Recipient address<input id="recipient" autocomplete="off" spellcheck="false" placeholder="bc1…"></label>
+          <label>Amount (XBT)<input id="amount" inputmode="decimal" placeholder="0.00100000"></label>
+          <label>Fee rate (sat/vB)<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
+        </div>
+        <button id="create-psbt" class="primary" disabled>Create unsigned PSBT</button>
+        <pre id="unsigned-preview" class="result">The transaction preview will appear here.</pre>
+        <textarea id="unsigned-psbt" rows="4" spellcheck="false" placeholder="Unsigned PSBT will appear here." readonly></textarea>
+        <button id="download-unsigned" class="secondary" disabled>Save unsigned PSBT for Offline Signer</button>
+      </article>
+      <article class="card">
+        <h3>Signed PSBT review</h3>
+        <label>Signed PSBT (Base64)<textarea id="signed-psbt" rows="4" spellcheck="false" placeholder="Paste or load the PSBT returned by Knettermans Offline Signer"></textarea></label>
+        <input id="signed-file" type="file" accept=".psbt,.txt,.b64">
+        <button id="finalize-psbt" class="primary">Validate with Knots</button>
+        <pre id="finalize-preview" class="result">Knots will verify and finalize the signed PSBT before broadcast.</pre>
+        <div id="broadcast-box" class="hidden"><p class="warning">Check the transaction ID, outputs, amount and fee before broadcasting.</p><button id="broadcast" class="danger" disabled>Confirm and broadcast through Knots</button></div>
+      </article>
+    </section>
+
+    <section id="signer" class="panel">
+      <div class="section-head"><p class="eyebrow">AIR-GAPPED SIGNING</p><h2>Offline signer handoff</h2><p>The Android Knettermans Offline Signer remains the signing device. Knatum does not ask for your seed phrase.</p></div>
+      <ol class="steps"><li>In Watch-only Wallet, create an unsigned PSBT and save it to a file.</li><li>Transfer that file to your Android device using your preferred secure method.</li><li>Open Knettermans Offline Signer, select the matching seed and passphrase, review every destination and amount, then sign.</li><li>Export the signed PSBT from the Android app and transfer it back to this computer.</li><li>Import the signed PSBT in the Watch-only tab. Knots validates and finalizes it before the separate broadcast confirmation.</li></ol>
+      <div class="note"><strong>Keep the Android signer offline.</strong><p>A browser signer cannot provide the same assurance as an air-gapped Android device. The seed and passphrase should never be entered into the Knatum web interface.</p></div>
+    </section>
+
+    <section id="security" class="panel">
+      <div class="section-head"><p class="eyebrow">SECURITY MODEL</p><h2>Keys stay off the server.</h2></div>
+      <article class="card"><ul class="security-list">
+        <li>The web wallet accepts only an account xpub and master fingerprint; it never accepts a mnemonic, passphrase, xprv or signing key.</li>
+        <li>Transaction construction sets unified SIGHASH_ALL (0x21) on every input, matching the Knettermans Offline Signer policy.</li>
+        <li>The Android Offline Signer performs signing locally and should remain air-gapped.</li>
+        <li>The Knots RPC cookie is mounted read-only into the server container. RPC is not published to the host.</li>
+        <li>Electrum connections are restricted to private LAN, local or Tailscale addresses. TLS certificates are verified when TLS is enabled.</li>
+        <li>Knots finalizes the imported signed PSBT and checks it against the mempool before the user can broadcast.</li>
+      </ul><p class="warning">The web workspace has not yet undergone an independent security audit. Keep the offline Android signer for real funds.</p></article>
+    </section>
+    <footer><span>Knatum · Knettermans</span><span id="app-status">Ready</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
