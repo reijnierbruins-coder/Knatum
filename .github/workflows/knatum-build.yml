@@ -122,10 +122,11 @@ jobs:
           assert "KNOTS_RPC_USER" in str(services["web"]["environment"])
           assert "KNOTS_RPC_PASS" in str(services["web"]["environment"])
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert 'href="/knots/"' in index_html and 'href="/datum/"' in index_html
+          assert 'src="/knots/"' in index_html and 'src="/datum/"' in index_html
           assert 'id="datum-pill"' in index_html and 'id="datum-job"' in index_html
           assert "DATUM_API_URL" in main_py and "/api/datum/status" in main_py
-          assert "getDatumStatus" in app_js and "url.port=String(port)" in app_js
+          assert "getDatumStatus" in app_js and 'activateTab("knots")' in app_js
+          assert "setDashboardLinks" not in app_js
           assert "add_knatum_return_link" in main_py
           print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
           PY
