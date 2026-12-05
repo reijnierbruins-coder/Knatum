@@ -1,21 +1,18 @@
 """Knatum web gateway.
 
 The browser handles public-key wallet derivation and PSBT assembly. The server
-never accepts mnemonics, passphrases or private keys. It reads the Knots RPC
-cookie from a read-only mount and provides a constrained Electrum read client.
+never accepts mnemonics, passphrases or private keys. It reads the installed Knots
+RPC cookie from a read-only mount and performs descriptor-based UTXO scans.
 """
 from __future__ import annotations
 
-import asyncio
-import ipaddress
 import json
 import os
 import re
-import socket
-import ssl
 import urllib.error
 import urllib.request
 from pathlib import Path
+from decimal import Decimal
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -27,18 +24,14 @@ from pydantic import BaseModel, Field
 STATIC = Path(__file__).resolve().parent / "static"
 RPC_URL = os.environ.get("KNOTS_RPC_URL", "http://10.21.21.70:18447").rstrip("/")
 RPC_COOKIE_FILE = os.environ.get("KNOTS_RPC_COOKIE_FILE", "/run/knots/.cookie")
+RPC_USER = os.environ.get("KNOTS_RPC_USER", "")
+RPC_PASS = os.environ.get("KNOTS_RPC_PASS", "")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
-ALLOWED_ELECTRUM_NETWORKS = tuple(ipaddress.ip_network(value) for value in (
-    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-    "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10",
-    "::1/128", "fc00::/7", "fe80::/10",
-))
-
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
-READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo"}
+READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
 def same_origin(request: Request) -> None:
@@ -48,7 +41,7 @@ def same_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Same-origin request required")
 
 
-def rpc(method: str, params: list[Any] | None = None) -> Any:
+def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None) -> Any:
     if method not in READ_METHODS | {"finalizepsbt", "testmempoolaccept", "decoderawtransaction", "sendrawtransaction"}:
         raise HTTPException(status_code=404, detail="RPC method is not exposed")
     try:
@@ -57,7 +50,10 @@ def rpc(method: str, params: list[Any] | None = None) -> Any:
             raise ValueError("Malformed RPC cookie")
         auth = cookie.encode()
     except OSError:
-        raise HTTPException(status_code=503, detail="Knots RPC cookie is not available") from None
+        if RPC_USER and RPC_PASS:
+            auth = f"{RPC_USER}:{RPC_PASS}".encode()
+        else:
+            raise HTTPException(status_code=503, detail="Knots RPC authentication is not configured") from None
     import base64
     payload = json.dumps({"jsonrpc": "1.0", "id": "knatum", "method": method, "params": params or []}).encode()
     request = urllib.request.Request(
@@ -67,7 +63,7 @@ def rpc(method: str, params: list[Any] | None = None) -> Any:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=RPC_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout or RPC_TIMEOUT) as response:
             data = json.loads(response.read(4_000_000))
     except urllib.error.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Knots RPC returned HTTP {exc.code}") from None
@@ -79,11 +75,10 @@ def rpc(method: str, params: list[Any] | None = None) -> Any:
     return data.get("result")
 
 
-class ElectrumScan(BaseModel):
-    host: str = Field(min_length=1, max_length=253)
-    port: int = Field(ge=1, le=65535)
-    tls: bool = False
-    script_hashes: list[str] = Field(min_length=1, max_length=500)
+class WalletScan(BaseModel):
+    account_xpub: str = Field(min_length=100, max_length=120)
+    fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
+    range_end: int = Field(default=999, ge=74, le=5000)
 
 
 class FinalizeRequest(BaseModel):
@@ -94,122 +89,6 @@ class BroadcastRequest(BaseModel):
     raw_tx_hex: str = Field(min_length=20, max_length=8_000_000, pattern=r"^(?:[0-9a-fA-F]{2})+$")
     txid: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-fA-F]{64}$")
     confirmed: bool = False
-
-
-def _allowed_ip(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    return any(ip.version == network.version and ip in network for network in ALLOWED_ELECTRUM_NETWORKS)
-
-
-async def validate_electrum_host(host: str, port: int) -> list[str]:
-    try:
-        literal = ipaddress.ip_address(host)
-        addresses = [str(literal)]
-    except ValueError:
-        try:
-            records = await asyncio.to_thread(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
-            addresses = sorted({record[4][0] for record in records})
-        except OSError:
-            raise HTTPException(status_code=400, detail="Electrum host could not be resolved") from None
-    if not addresses or any(not _allowed_ip(item) for item in addresses):
-        raise HTTPException(status_code=400, detail="Electrum connections are restricted to private/LAN or Tailscale addresses")
-    return addresses
-
-
-async def electrum_scan(body: ElectrumScan) -> dict[str, Any]:
-    for value in body.script_hashes:
-        if len(value) != 64 or any(c not in "0123456789abcdefABCDEF" for c in value):
-            raise HTTPException(status_code=400, detail="Invalid Electrum script hash")
-    addresses = await validate_electrum_host(body.host, body.port)
-    connect_host = addresses[0]
-    tls_context = ssl.create_default_context() if body.tls else None
-    try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(connect_host, body.port, ssl=tls_context, server_hostname=body.host if body.tls else None),
-            timeout=10,
-        )
-    except Exception:
-        raise HTTPException(status_code=502, detail="Could not connect to the configured Electrum server") from None
-
-    next_id = 1
-    pending: dict[int, tuple[str, str]] = {}
-    responses: dict[int, Any] = {}
-
-    async def send(method: str, params: list[Any], key: str, subkey: str) -> None:
-        nonlocal next_id
-        ident = next_id
-        next_id += 1
-        pending[ident] = (key, subkey)
-        writer.write((json.dumps({"jsonrpc": "2.0", "id": ident, "method": method, "params": params}) + "\n").encode())
-    
-    try:
-        await send("server.version", ["Knatum", "1.4"], "meta", "version")
-        await writer.drain()
-        while pending:
-            line = await asyncio.wait_for(reader.readline(), timeout=20)
-            if not line:
-                raise RuntimeError("Electrum closed the connection")
-            message = json.loads(line)
-            ident = message.get("id")
-            if ident in pending:
-                if message.get("error"):
-                    raise RuntimeError("Electrum RPC error")
-                responses[ident] = message.get("result")
-                pending.pop(ident)
-        version = responses.get(1)
-        result: dict[str, Any] = {"server_version": version, "addresses": {}, "transactions": {}}
-        pending.clear()
-        responses.clear()
-        for sh in body.script_hashes:
-            await send("blockchain.scripthash.get_history", [sh], sh, "history")
-            await send("blockchain.scripthash.listunspent", [sh], sh, "unspent")
-        await writer.drain()
-        while pending:
-            line = await asyncio.wait_for(reader.readline(), timeout=45)
-            if not line:
-                raise RuntimeError("Electrum closed the connection")
-            message = json.loads(line)
-            ident = message.get("id")
-            if ident in pending:
-                if message.get("error"):
-                    raise RuntimeError("Electrum rejected a wallet query")
-                key, subkey = pending.pop(ident)
-                result["addresses"].setdefault(key, {})[subkey] = message.get("result")
-        txids = set()
-        for sh, data in result["addresses"].items():
-            for item in data.get("history") or []:
-                txids.add(item.get("tx_hash"))
-            for item in data.get("unspent") or []:
-                txids.add(item.get("tx_hash"))
-        txids.discard(None)
-        if len(txids) > 1000:
-            raise HTTPException(status_code=413, detail="Wallet scan returned more than 1000 transactions; narrow the address scan")
-        pending.clear()
-        for txid in txids:
-            await send("blockchain.transaction.get", [txid, False], txid, "raw")
-        await writer.drain()
-        while pending:
-            line = await asyncio.wait_for(reader.readline(), timeout=60)
-            if not line:
-                raise RuntimeError("Electrum closed the connection")
-            message = json.loads(line)
-            ident = message.get("id")
-            if ident in pending:
-                if message.get("error"):
-                    raise RuntimeError("Electrum could not return a previous transaction")
-                txid, _ = pending.pop(ident)
-                result["transactions"][txid] = message.get("result")
-        return result
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=502, detail="Electrum scan failed; check the server address, port and protocol") from None
-    finally:
-        writer.close()
-        try:
-            await writer.wait_closed()
-        except Exception:
-            pass
 
 
 @app.middleware("http")
@@ -325,7 +204,7 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "rpc_cookie": Path(RPC_COOKIE_FILE).is_file()}
+    return {"status": "ok", "rpc_auth_configured": Path(RPC_COOKIE_FILE).is_file() or bool(RPC_USER and RPC_PASS)}
 
 
 @app.get("/api/node/status")
@@ -337,10 +216,49 @@ def node_status():
             "mempool": {"size": mempool.get("size"), "bytes": mempool.get("bytes")}}
 
 
-@app.post("/api/electrum/scan")
-async def scan_electrum(body: ElectrumScan, request: Request):
+@app.post("/api/wallet/scan")
+def scan_wallet_rpc(body: WalletScan, request: Request):
     same_origin(request)
-    return await electrum_scan(body)
+    xpub = body.account_xpub.strip()
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not xpub.startswith("xpub") or any(char not in alphabet for char in xpub):
+        raise HTTPException(status_code=400, detail="Enter a valid mainnet account xpub; private keys are not accepted.")
+    fingerprint = body.fingerprint.lower()
+    descriptors = []
+    for branch in (0, 1):
+        raw_descriptor = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
+        info = rpc("getdescriptorinfo", [raw_descriptor])
+        descriptors.append({"desc": info["descriptor"], "range": [0, body.range_end]})
+    scan = rpc("scantxoutset", ["start", descriptors], timeout=900)
+    if not scan or not scan.get("success"):
+        raise HTTPException(status_code=502, detail="Knots could not complete the wallet UTXO scan.")
+    unspents = []
+    for item in scan.get("unspents", []):
+        match = re.search(r"/([01])/(\d+)\)?(?:#|$)", item.get("desc", ""))
+        if not match:
+            continue
+        txid, vout = item.get("txid"), int(item.get("vout", -1))
+        if not txid or vout < 0:
+            continue
+        current = rpc("gettxout", [txid, vout, True])
+        if not current:
+            continue
+        value_sats = int(Decimal(str(item["amount"])) * Decimal(100_000_000))
+        unspents.append({
+            "txid": txid, "vout": vout, "branch": int(match.group(1)),
+            "index": int(match.group(2)), "value_sats": value_sats,
+            "height": int(item.get("height", 0)),
+            "confirmations": int(current.get("confirmations", 0)),
+            "coinbase": bool(current.get("coinbase", False)),
+            "script_pub_key": current.get("scriptPubKey", {}).get("hex", ""),
+        })
+    return {
+        "height": int(scan.get("height", 0)),
+        "bestblock": scan.get("bestblock"),
+        "range_end": body.range_end,
+        "unspents": unspents,
+        "history_available": False,
+    }
 
 
 @app.post("/api/node/finalize")

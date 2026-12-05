@@ -7,7 +7,6 @@
     "build": "node esbuild.mjs"
   },
   "dependencies": {
-    "@noble/hashes": "1.6.1",
     "bip32": "4.0.0",
     "bitcoinjs-lib": "6.1.7",
     "buffer": "6.0.3",

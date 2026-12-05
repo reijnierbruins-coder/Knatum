@@ -27,24 +27,21 @@
         <article class="card"><div class="card-head"><a class="brand-shortcut" href="/knots/" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" href="/knots/" target="_blank" rel="noopener">Open Knots dashboard</a></article>
         <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill">Integrated</span></div><h3>Knettermans Datum</h3><p>DATUM Gateway dashboard and BLAKE2b Stratum endpoint.</p><div class="detail">Stratum port <strong id="stratum-port">23338</strong></div><a id="datum-link" class="button" href="/datum/" target="_blank" rel="noopener">Open Datum dashboard</a></article>
       </div>
-      <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through your private Electrum server and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
+      <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through the installed Knettermans Knots RPC and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
       <button id="refresh-node" class="secondary">Refresh node status</button>
     </section>
 
     <section id="watch" class="panel">
-      <div class="section-head"><img class="section-logo" src="/assets/logos/watch-only.webp" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. The mnemonic and private keys are never requested by this page.</p></div>
+      <div class="section-head"><img class="section-logo" src="/assets/logos/watch-only.webp" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to the installed Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
       <article class="card">
         <div class="form-grid">
           <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"></label>
           <label>Master fingerprint<input id="fingerprint" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 hex characters"></label>
-          <label>Electrum server host<input id="electrum-host" autocomplete="off" placeholder="umbrel.local or 192.168.x.x"></label>
-          <label>Electrum port<input id="electrum-port" type="number" value="50001" min="1" max="65535"></label>
         </div>
-        <label class="checkline"><input id="electrum-tls" type="checkbox"> Use verified TLS</label>
         <div class="inline-actions"><button id="scan-wallet" class="primary">Scan wallet</button><button id="clear-wallet" class="secondary">Clear wallet</button></div>
-        <p id="scan-status" class="muted">Uses the 75-address gap limit for both receive and change branches.</p>
+        <p id="scan-status" class="muted">Uses Knots RPC to scan the current UTXO set for receive and change addresses (indexes 0–999).</p>
       </article>
-      <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>Transactions</small><strong id="history-count">0</strong></div></div>
+      <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>History</small><strong id="history-count">RPC only</strong></div></div>
       <article class="card"><h3>Receiving addresses</h3><div id="addresses" class="result-list empty">Scan an account to display its used addresses and next receive address.</div></article>
       <article class="card"><h3>Transaction history</h3><div id="history" class="result-list empty">No wallet scan yet.</div></article>
       <article class="card"><h3>Unspent outputs</h3><p class="muted">Select the outputs to spend. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
@@ -83,7 +80,7 @@
         <li>Transaction construction sets unified SIGHASH_ALL (0x21) on every input, matching the Knettermans Offline Signer policy.</li>
         <li>The Android Offline Signer performs signing locally and should remain air-gapped.</li>
         <li>The Knots RPC cookie is mounted read-only into the server container. RPC is not published to the host.</li>
-        <li>Electrum connections are restricted to private LAN, local or Tailscale addresses. TLS certificates are verified when TLS is enabled.</li>
+        <li>Wallet scanning uses the installed Knettermans Knots RPC. Full spent-transaction history is not included.</li>
         <li>Knots finalizes the imported signed PSBT and checks it against the mempool before the user can broadcast.</li>
       </ul><p class="warning">The web workspace has not yet undergone an independent security audit. Keep the offline Android signer for real funds.</p></article>
     </section>

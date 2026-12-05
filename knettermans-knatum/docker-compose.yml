@@ -9,12 +9,14 @@ services:
   # Always-on web workspace. Its cookie mount points either at Knatum's own
   # node data or at an already-installed compatible BLAKE2b node (read-only).
   web:
-    image: ghcr.io/reijnierbruins-coder/knatum:0.1.2
+    image: ghcr.io/reijnierbruins-coder/knatum:0.1.3
     restart: on-failure
     user: "1000:1000"
     environment:
       KNOTS_RPC_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}"
       KNOTS_RPC_COOKIE_FILE: /run/knots/.cookie
+      KNOTS_RPC_USER: ${APP_KNATUM_KNOTS_RPC_USER}
+      KNOTS_RPC_PASS: ${APP_KNATUM_KNOTS_RPC_PASS}
       KNOTS_RPC_TIMEOUT: "12"
       DATUM_STRATUM_PORT: ${APP_KNATUM_DATUM_STRATUM_PORT}
       KNOTS_DASHBOARD_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:3000"
