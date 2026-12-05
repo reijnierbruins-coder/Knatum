@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - "knatum-web/**"
-      - "knettermans-knatum/**"
+      - "apps/knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
   push:
     branches:
@@ -14,7 +14,7 @@ on:
       - knatum/standalone-build
     paths:
       - "knatum-web/**"
-      - "knettermans-knatum/**"
+      - "apps/knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
 permissions:
   contents: read
@@ -37,8 +37,8 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import yaml
-          manifest = yaml.safe_load(Path("knettermans-knatum/umbrel-app.yml").read_text())
-          compose = yaml.safe_load(Path("knettermans-knatum/docker-compose.yml").read_text())
+          manifest = yaml.safe_load(Path("apps/knettermans-knatum/umbrel-app.yml").read_text())
+          compose = yaml.safe_load(Path("apps/knettermans-knatum/docker-compose.yml").read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["version"] == "0.1.0"
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
@@ -51,7 +51,7 @@ jobs:
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           knots_ports = str(services["knots"].get("ports", []))
           datum_ports = str(services["datum"].get("ports", []))
-          exports = Path("knettermans-knatum/exports.sh").read_text()
+          exports = Path("apps/knettermans-knatum/exports.sh").read_text()
           assert "APP_KNATUM_KNOTS_RPC_PORT" in knots_ports
           assert "APP_KNATUM_KNOTS_P2P_PORT" in knots_ports
           assert any(str(p).endswith(":23338") for p in services["datum"]["ports"])

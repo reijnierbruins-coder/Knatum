@@ -6,7 +6,7 @@ The Wallet Generator is intentionally not included in this release.
 
 ## App package
 
-The Umbrel app is in [`knettermans-knatum/`](knettermans-knatum/README.md). It contains one app manifest and one Compose stack for the node, gateway, Tor, i2pd and web workspace.
+The Umbrel app is in [`apps/knettermans-knatum/`](knettermans-knatum/README.md). It contains one app manifest and one Compose stack for the node, gateway, Tor, i2pd and web workspace.
 
 The dashboard uses the original Knettermans Knots and Datum pictograms and the original Android Watch-Only Wallet and Offline Signer logos.
 
@@ -18,7 +18,7 @@ Keep the Android signer air-gapped for real funds. The web workspace has not und
 
 ## Existing node migration
 
-Use [the migration procedure](knettermans-knatum/README.md#existing-node-migration) to copy the existing Knots data directory and Datum configuration into Knatum's app-data directory. The script is copy-only and refuses to overwrite a non-empty destination. Back up first, stop both old apps, and keep the original app-data directories until the new stack is verified.
+Use [the migration procedure](apps/knettermans-knatum/README.md#existing-node-migration) to copy the existing Knots data directory and Datum configuration into Knatum's app-data directory. The script is copy-only and refuses to overwrite a non-empty destination. Back up first, stop both old apps, and keep the original app-data directories until the new stack is verified.
 
 ## Build and install status
 
