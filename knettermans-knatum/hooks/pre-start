@@ -128,7 +128,7 @@ JSON
   chown -R 1000:1000 "${DATUM_DIR}"
 fi
 
-if has_profile "bundled-knots"; then
+if true; then
   chown -R 1000:1000 "${APP_DATA_DIR}/data/i2pd"
   chown 1000:1000 "${APP_DATA_DIR}/tor"
 
