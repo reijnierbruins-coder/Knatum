@@ -4,7 +4,7 @@ set -euo pipefail
 APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")}"
 # All Knatum services are unconditional. Startup never relies on Compose profile propagation.
 
-if true; then
+if [[ "${APP_KNATUM_MODE:-standalone}" == "standalone" ]]; then
   KNOTS_DATA_DIR="${APP_DATA_DIR}/data/knots"
   KNOTS_SETTINGS="${KNOTS_DATA_DIR}/app/settings.json"
   mkdir -p "${KNOTS_DATA_DIR}/app" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
@@ -87,7 +87,7 @@ TORRC
   chown 1000:1000 "${APP_DATA_DIR}/torrc"
 fi
 
-if true; then
+if [[ "${APP_KNATUM_MODE:-standalone}" == "standalone" ]]; then
   DATUM_DIR="${APP_DATA_DIR}/data/datum"
   DATUM_CONFIG="${DATUM_DIR}/settings/datum_gateway_config.json"
   mkdir -p "${DATUM_DIR}/settings"
@@ -128,7 +128,7 @@ JSON
   chown -R 1000:1000 "${DATUM_DIR}"
 fi
 
-if true; then
+if [[ "${APP_KNATUM_MODE:-standalone}" == "standalone" ]]; then
   chown -R 1000:1000 "${APP_DATA_DIR}/data/i2pd"
   chown 1000:1000 "${APP_DATA_DIR}/tor"
 
