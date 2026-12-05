@@ -70,3 +70,49 @@ def test_wallet_scan_rejects_private_or_non_mainnet_keys(monkeypatch):
         headers={"Origin": "http://testserver"},
     )
     assert response.status_code == 400
+
+
+def test_datum_status_returns_worker_and_template_data(monkeypatch):
+    import httpx
+
+    class FakeResponse:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError("bad response", request=None, response=None)
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url):
+            if url.endswith("/umbrel-api"):
+                return FakeResponse({"type": "four-stats", "items": [
+                    {"title": "Connections", "text": "3", "subtext": "Worker"},
+                    {"title": "Hashrate", "text": "1.25", "subtext": "TH/s"},
+                    {"title": "Block template reward", "text": "3.125", "subtext": "XBT"},
+                    {"title": "Shares (A/R)", "text": "20 / 2", "subtext": ""},
+                ]})
+            return FakeResponse({"block_height": 980000, "block_value": 312500000, "tx_count": 120})
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeClient)
+    client = TestClient(main.app)
+    response = client.get("/api/datum/status")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["online"] is True
+    assert data["stats"]["Connections"]["text"] == "3"
+    assert data["job"] == {"height": 980000, "reward_xbt": 3.125, "transactions": 120}

@@ -9,7 +9,7 @@ services:
   # Always-on web workspace. Its cookie mount points either at Knatum's own
   # node data or at an already-installed compatible BLAKE2b node (read-only).
   web:
-    image: ghcr.io/reijnierbruins-coder/knatum:0.1.3
+    image: ghcr.io/reijnierbruins-coder/knatum:0.1.4
     restart: on-failure
     user: "1000:1000"
     environment:
@@ -21,6 +21,7 @@ services:
       DATUM_STRATUM_PORT: ${APP_KNATUM_DATUM_STRATUM_PORT}
       KNOTS_DASHBOARD_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:3000"
       DATUM_DASHBOARD_URL: "http://${APP_KNATUM_DATUM_IP}:7152"
+      DATUM_API_URL: "http://${APP_KNATUM_DATUM_IP}:7152/umbrel-api"
     volumes:
       - ${APP_KNATUM_KNOTS_DATA_DIR}:/run/knots:ro
     networks:
