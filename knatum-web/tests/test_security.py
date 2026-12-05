@@ -35,7 +35,7 @@ def test_dashboard_proxy_injects_navigation_without_an_iframe():
     assert 'href="/datum/"' in result
     assert 'href="/wallet#watch"' in result
     assert 'href="/wallet#signer"' in result
-    assert 'href="/assets/nav.css"' in result
+    assert 'href="/knatum-assets/nav.css"' in result
     assert result.index('id="knatum-global-nav"') < result.index("<main>")
 
 
