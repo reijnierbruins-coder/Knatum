@@ -3,8 +3,9 @@ version: "3.7"
 services:
   app_proxy:
     environment:
-      APP_HOST: ${APP_KNATUM_WEB_IP}
-      APP_PORT: 8080
+      # Serve the original Knots dashboard directly, without the Knatum landing page or iframe proxy.
+      APP_HOST: ${APP_KNATUM_KNOTS_NODE_IP}
+      APP_PORT: 3000
 
   # Always-on web workspace. Its cookie mount points only at Knatum's own node data (read-only).
   web:
@@ -29,8 +30,7 @@ services:
         ipv4_address: ${APP_KNATUM_WEB_IP}
 
   # Knatum always runs these services, independently of other Umbrel apps.
-  knots:
-    profiles: ["bundled-knots"]
+  app:
     image: ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1
     env_file:
       - ${APP_DATA_DIR}/tor-control.env
@@ -72,7 +72,6 @@ services:
         ipv4_address: ${APP_KNATUM_KNOTS_NODE_IP}
 
   datum:
-    profiles: ["bundled-datum"]
     image: ghcr.io/reijnierbruins-coder/knettermans-datum:1.1.3.1
     entrypoint: ["/usr/local/bin/datum_gateway"]
     command: ["-c", "/app/conf/datum_gateway_config.json"]
@@ -88,7 +87,6 @@ services:
         ipv4_address: ${APP_KNATUM_DATUM_IP}
 
   tor:
-    profiles: ["bundled-knots"]
     image: ghcr.io/getumbrel/tor:0.4.9.14@sha256:7663d18fe37b3edd97c859aa36bb5eeaa328d86c57729db0433dff430e8abd8d
     user: "1000:1000"
     restart: on-failure
@@ -102,7 +100,6 @@ services:
         ipv4_address: ${APP_KNATUM_TOR_IP}
 
   i2pd_daemon:
-    profiles: ["bundled-knots"]
     image: purplei2p/i2pd:release-2.59.0@sha256:257653c18ce0b127ef480e3d8373b3ddbf1495e842674c8cfc59909be0015979
     user: "root"
     command: --sam.enabled=true --sam.address=0.0.0.0 --sam.port=7656 --loglevel=error
