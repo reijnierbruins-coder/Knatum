@@ -65,7 +65,7 @@ def test_wallet_scan_uses_knots_rpc_descriptors(monkeypatch):
 def test_wallet_scan_rejects_private_or_non_mainnet_keys(monkeypatch):
     client = TestClient(main.app)
     response = client.post(
-        "/api/wallet/scan",
+        "/knatum-api/wallet/scan",
         json={"account_xpub": "xprv" + "1" * 107, "fingerprint": "deadbeef"},
         headers={"Origin": "http://testserver"},
     )
