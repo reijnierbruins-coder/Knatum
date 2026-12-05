@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DATA_DIR="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")"
+mkdir -p "${APP_DATA_DIR}/data/knots" "${APP_DATA_DIR}/data/datum/settings" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
+
+# Seed Datum configuration once. Never overwrite the user's existing config.
+DATUM_CONFIG="${APP_DATA_DIR}/data/datum/settings/datum_gateway_config.json"
+if [[ ! -f "${DATUM_CONFIG}" ]]; then
+  cat > "${DATUM_CONFIG}" <<'JSON'
+{
+  "bitcoind": {"rpcuser": "auto-configure-on-install", "rpcpassword": "auto-configure-on-install", "rpcurl": "auto-configure-on-install"},
+  "api": {"listen_port": 7152, "modify_conf": true, "admin_password": "umbrel"},
+  "mining": {"pool_address": "", "coinbase_tag_primary": "Knettermans Datum", "coinbase_tag_secondary": "Knettermans Datum", "pow_algorithm": "auto"},
+  "stratum": {"listen_port": 23338, "vardiff_min": "274877906944", "vardiff_below_pool_min": true, "password_difficulty": true},
+  "logger": {"log_level_console": 2},
+  "datum": {"pool_host": "", "pooled_mining_only": false}
+}
+JSON
+fi
+
+if ! jq empty "${DATUM_CONFIG}" >/dev/null 2>&1; then
+  echo "Knatum: Datum config is invalid JSON; refusing to start."
+  exit 1
+fi
+
+# Umbrel exports are sourced before hooks; credentials remain server-side.
+for name in APP_KNATUM_KNOTS_RPC_USER APP_KNATUM_KNOTS_RPC_PASS APP_KNATUM_KNOTS_NODE_IP APP_KNATUM_KNOTS_RPC_PORT; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "Knatum: missing required export ${name}."
+    exit 1
+  fi
+done
+
+jq --arg user "$APP_KNATUM_KNOTS_RPC_USER" \
+   --arg pass "$APP_KNATUM_KNOTS_RPC_PASS" \
+   --arg url "${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}" \
+   '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338' \
+   "${DATUM_CONFIG}" > "${DATUM_CONFIG}.tmp"
+mv "${DATUM_CONFIG}.tmp" "${DATUM_CONFIG}"
+chmod 600 "${DATUM_CONFIG}"
+
+# Keep the node's Tor config private and persistent. Tor creates both onion
+# service directories under the mounted app data path.
+cat > "${APP_DATA_DIR}/torrc" <<TORRC
+SocksPort 0.0.0.0:9050
+ControlPort 0.0.0.0:9051
+CookieAuthentication 1
+CookieAuthFileGroupReadable 1
+HashedControlPassword 16:39AF5EEFA4FC1D986022FDFB13663669FE50FB6DE9A3B4FE4FC7D82010
+HiddenServiceDir /data/app-${APP_ID}-p2p
+HiddenServicePort ${APP_KNATUM_KNOTS_P2P_PORT} ${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_TOR_PORT}
+HiddenServiceDir /data/app-${APP_ID}-rpc
+HiddenServicePort ${APP_KNATUM_KNOTS_RPC_PORT} ${APP_KNATUM_KNOTS_KNOTS_NODE_IP:-${APP_KNATUM_KNOTS_NODE_IP}}:${APP_KNATUM_KNOTS_RPC_PORT}
+TORRC
+chmod 600 "${APP_DATA_DIR}/torrc"
+
+# Existing Knots data is never copied or deleted automatically. The node starts
+# with the new app's own directory unless the owner performs the documented
+# offline migration while both old node and new node are stopped.
