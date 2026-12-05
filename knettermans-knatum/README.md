@@ -38,11 +38,11 @@ When Knatum runs its own services:
 | Knots P2P | 19446 | 18446 |
 | Knots RPC | 19447 | 18447 |
 | Knots whitebind | internal only | 18448 |
-| Datum Stratum | 23338 | 23338 |
+| Datum Stratum | 24338 | 23338 |
 
 When existing Knettermans services are reused, their existing ports remain unchanged (Knots P2P/RPC 18446/18447; Datum Stratum 23338). When the PaulsCode BLAKE2b pair is reused, its existing ports remain unchanged (Knots P2P/RPC 18444/18443; Datum Stratum 23336).
 
-The Knots and Datum dashboards are reverse-proxied through Knatum. A **Back to Knatum** link is added to their HTML dashboards. Knots RPC is not published by Knatum; in external mode, the original node app continues to own its RPC port and data.
+The Knots and Datum dashboards are reverse-proxied through Knatum. A **Back to Knatum** link is added to their HTML dashboards. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
 
 ## Bundled-node defaults
 
