@@ -41,6 +41,9 @@ jobs:
           compose = yaml.safe_load(Path("knettermans-knatum/docker-compose.yml").read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["version"] == "0.1.0"
+          assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
+          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
+              assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "knots", "datum", "tor", "i2pd_daemon"} <= set(services)
           assert services["web"]["image"] == "ghcr.io/reijnierbruins-coder/knatum:0.1.0"
@@ -52,6 +55,8 @@ jobs:
           assert "APP_KNATUM_KNOTS_RPC_PORT" in knots_ports
           assert "APP_KNATUM_KNOTS_P2P_PORT" in knots_ports
           assert any(str(p).endswith(":23338") for p in services["datum"]["ports"])
+          assert "7156" not in str(services["knots"].get("ports", []))
+          assert "7157" not in str(services["datum"].get("ports", []))
           assert 'APP_KNATUM_KNOTS_RPC_PORT="18447"' in exports
           assert 'APP_KNATUM_KNOTS_P2P_PORT="18446"' in exports
           assert 'APP_KNATUM_DATUM_STRATUM_PORT="23338"' in exports
