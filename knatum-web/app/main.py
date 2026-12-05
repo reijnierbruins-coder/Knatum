@@ -234,7 +234,7 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         raise HTTPException(status_code=502, detail="Knots could not complete the wallet UTXO scan.")
     unspents = []
     for item in scan.get("unspents", []):
-        match = re.search(r"/([01])/(\d+)(?:#|$)", item.get("desc", ""))
+        match = re.search(r"/([01])/(\d+)\)?(?:#|$)", item.get("desc", ""))
         if not match:
             continue
         txid, vout = item.get("txid"), int(item.get("vout", -1))
