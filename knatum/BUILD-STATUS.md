@@ -50,11 +50,11 @@ The Knots and Datum images are separate Knettermans-owned images, not a single c
 
 ## Validation still required
 
-The GitHub Actions run for commit `9868beda14cd7cf5dbb231752f54c429762525d2` completed successfully: manifest/Compose validation, two server-security tests, browser bundle build, and the multi-architecture Docker build/push all passed. This published the Knatum web image tags `0.1.0` and that commit SHA to GHCR. A later manifest-port correction and migration-script permission guard are in the branch; a fresh build is running for the current branch head.
+The GitHub Actions run for commit `9868beda14cd7cf5dbb231752f54c429762525d2` completed successfully: manifest/Compose validation, two server-security tests, browser bundle build, and the Docker build/push for `linux/amd64` passed. This published the Knatum web image tags `0.1.0` and that commit SHA to GHCR. The workflow was subsequently expanded back to `linux/amd64,linux/arm64` and gained a container smoke test; the current branch-head run is still in progress.
 
 No Umbrel installation, live Electrum scan, Android PSBT round trip, regtest broadcast or live-node migration test has been verified from this branch.
 
-The workflow `.github/workflows/knatum-build.yml` validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes amd64/arm64 web images to GHCR. One complete successful run is verified; the latest branch-head run remains to be confirmed.
+The workflow `.github/workflows/knatum-build.yml` validates app metadata/Compose, tests server-side address allowlisting, builds the browser bundle and publishes web images to GHCR. One successful `linux/amd64` image publication is verified; the current multi-architecture build and container smoke test remain to be confirmed.
 
 Before treating this as installable:
 1. Re-run GitHub Actions against the current branch head after the latest store-layout, manifest-port and migration-script changes.
