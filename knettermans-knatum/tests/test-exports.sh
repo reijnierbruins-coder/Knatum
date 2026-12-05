@@ -41,7 +41,7 @@ export APP_KNETTERMANS_KNOTS_RPC_USER='existing-user'
 export APP_KNETTERMANS_KNOTS_RPC_PASS='existing-pass'
 ENV
 PAIR_RESULT="$(run_exports "${PAIR_ROOT}")"
-[[ "${PAIR_RESULT}" == *"existing-knettermans||10.21.21.64|10.21.21.65|23338|"*]]
+[[ "${PAIR_RESULT}" == *"existing-knettermans||10.21.21.64|10.21.21.65|23338|"* ]]
 
 # Existing PaulsCode node + Datum pair: reuse both without binding host ports.
 PAUL_ROOT="${TEST_ROOT}/paul"
@@ -52,13 +52,13 @@ export APP_KNOTS_BLAKE2B_RPC_USER='existing-user'
 export APP_KNOTS_BLAKE2B_RPC_PASS='existing-pass'
 ENV
 PAUL_RESULT="$(run_exports "${PAUL_ROOT}")"
-[[ "${PAUL_RESULT}" == *"existing-paulscode||10.21.21.62|10.21.21.63|23336|"*]]
+[[ "${PAUL_RESULT}" == *"existing-paulscode||10.21.21.62|10.21.21.63|23336|"* ]]
 
 # Clean Umbrel: enable the self-contained stack and create its private RPC pair.
 CLEAN_ROOT="${TEST_ROOT}/clean"
 mkdir -p "${CLEAN_ROOT}/app-data/knettermans-knatum"
 CLEAN_RESULT="$(run_exports "${CLEAN_ROOT}")"
-[[ "${CLEAN_RESULT}" == *"bundled|bundled-knots,bundled-datum|10.21.21.70|10.21.21.71|23338|"*]]
+[[ "${CLEAN_RESULT}" == *"bundled|bundled-knots,bundled-datum|10.21.21.70|10.21.21.71|23338|"* ]]
 [[ -s "${CLEAN_ROOT}/app-data/knettermans-knatum/.knatum.env" ]]
 [[ "$(stat -c '%a' "${CLEAN_ROOT}/app-data/knettermans-knatum/.knatum.env")" == "600" ]]
 
