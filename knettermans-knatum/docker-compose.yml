@@ -38,8 +38,8 @@ services:
     restart: on-failure
     stop_grace_period: 15m30s
     ports:
-      - "${APP_KNATUM_KNOTS_P2P_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}"
-      - "${APP_KNATUM_KNOTS_RPC_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"
+      - "${APP_KNATUM_KNOTS_P2P_HOST_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}"
+      - "${APP_KNATUM_KNOTS_RPC_HOST_PORT}:${APP_KNATUM_KNOTS_RPC_PORT}"
     volumes:
       - ${APP_DATA_DIR}/data/knots:/data
     environment:
@@ -82,7 +82,7 @@ services:
     volumes:
       - ${APP_DATA_DIR}/data/datum/settings/:/app/conf/
     ports:
-      - "${APP_KNATUM_DATUM_STRATUM_PORT}:23338"
+      - "${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"
     networks:
       default:
         ipv4_address: ${APP_KNATUM_DATUM_IP}
