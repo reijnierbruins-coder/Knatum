@@ -160,7 +160,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     csp = response_headers.get("content-security-policy")
     if csp:
         response_headers["content-security-policy"] = re.sub(
-            r"frame-ancestors\\s+[^;]+", "frame-ancestors 'self'", csp, flags=re.IGNORECASE
+            r"frame-ancestors\s+[^;]+", "frame-ancestors 'self'", csp, flags=re.IGNORECASE
         )
     location = upstream.headers.get("location")
     if location:
