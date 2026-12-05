@@ -1,6 +1,6 @@
-manifestVersion: 1.1
+manifestVersion: 1
 id: knettermans-knatum
-category: bitcoin
+category: Bitcoin
 name: Knatum
 version: "0.1.0"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
@@ -10,6 +10,9 @@ description: >-
   GHCR images. Wallet signing is performed locally in the browser; the Android
   offline signer remains the recommended air-gapped option.
 developer: Knettermans
+submitter: Knettermans
+submission: https://github.com/reijnierbruins-coder/Knatum
+dependencies: []
 website: https://github.com/reijnierbruins-coder/Knatum
 repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
@@ -19,6 +22,7 @@ icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/stand
 gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Knots%20Pictogram%20.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Datum%20Pictogram.jpg
+defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
   Initial integrated Knatum app-store package. Includes the Knettermans Knots

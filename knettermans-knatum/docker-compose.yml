@@ -17,6 +17,8 @@ services:
       KNOTS_DASHBOARD_PORT: ${APP_KNATUM_KNOTS_DASHBOARD_PORT}
       DATUM_DASHBOARD_PORT: ${APP_KNATUM_DATUM_DASHBOARD_PORT}
       DATUM_STRATUM_PORT: ${APP_KNATUM_DATUM_STRATUM_PORT}
+      KNOTS_DASHBOARD_URL: "http://${APP_KNATUM_KNOTS_NODE_IP}:3000"
+      DATUM_DASHBOARD_URL: "http://${APP_KNATUM_DATUM_IP}:7152"
     volumes:
       - ${APP_DATA_DIR}/data/knots:/run/knots:ro
     networks:
@@ -30,7 +32,6 @@ services:
     stop_grace_period: 15m30s
     ports:
       - "${APP_KNATUM_KNOTS_P2P_PORT}:${APP_KNATUM_KNOTS_P2P_PORT}"
-      - "${APP_KNATUM_KNOTS_DASHBOARD_PORT}:3000"
     volumes:
       - ${APP_DATA_DIR}/data/knots:/data
     environment:
@@ -76,7 +77,6 @@ services:
       - ${APP_DATA_DIR}/data/datum/settings/:/app/conf/
     ports:
       - "${APP_KNATUM_DATUM_STRATUM_PORT}:23338"
-      - "${APP_KNATUM_DATUM_DASHBOARD_PORT}:7152"
     networks:
       default:
         ipv4_address: ${APP_KNATUM_DATUM_IP}

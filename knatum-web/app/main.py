@@ -18,14 +18,17 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel, Field
 
 STATIC = Path(__file__).resolve().parent / "static"
 RPC_URL = os.environ.get("KNOTS_RPC_URL", "http://10.21.21.70:18457").rstrip("/")
 RPC_COOKIE_FILE = os.environ.get("KNOTS_RPC_COOKIE_FILE", "/run/knots/.cookie")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
+KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
+DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
@@ -216,6 +219,70 @@ async def security_headers(request: Request, call_next):
         "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
+
+
+
+async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
+    target = upstream_base + ("/" + path if path else "/")
+    if request.url.query:
+        target += "?" + request.url.query
+    excluded = {"host", "content-length", "connection", "transfer-encoding"}
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in excluded}
+    try:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
+            upstream = await client.request(request.method, target, headers=headers, content=await request.body())
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="Dashboard service is not available") from None
+    content = upstream.content
+    content_type = upstream.headers.get("content-type", "")
+    if any(t in content_type for t in ("text/html", "text/css", "javascript", "application/json", "manifest")):
+        try:
+            body = content.decode("utf-8")
+            for root in ("/api/", "/assets/", "/static/", "/favicon", "/manifest", "/_next/"):
+                body = body.replace('"' + root, '"' + prefix + root)
+                body = body.replace("'" + root, "'" + prefix + root)
+                body = body.replace('href="' + root, 'href="' + prefix + root)
+                body = body.replace('src="' + root, 'src="' + prefix + root)
+                body = body.replace("url(" + root, "url(" + prefix + root)
+            content = body.encode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    response_headers = {}
+    blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date"}
+    for key, value in upstream.headers.items():
+        if key.lower() not in blocked and key.lower() != "location" and key.lower() != "set-cookie":
+            response_headers[key] = value
+    location = upstream.headers.get("location")
+    if location:
+        if location.startswith("/"):
+            location = prefix + location
+        elif location.startswith(upstream_base):
+            location = prefix + location[len(upstream_base):]
+        response_headers["location"] = location
+    cookie = upstream.headers.get("set-cookie")
+    if cookie:
+        response_headers["set-cookie"] = cookie.replace("Path=/;", "Path=" + prefix + "/;")
+    return Response(content, status_code=upstream.status_code, headers=response_headers)
+
+
+@app.api_route("/knots", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def knots_root(request: Request):
+    return RedirectResponse("/knots/", status_code=307)
+
+
+@app.api_route("/knots/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def knots_proxy(path: str, request: Request):
+    return await reverse_proxy(request, KNOTS_DASHBOARD_URL, "/knots", path)
+
+
+@app.api_route("/datum", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def datum_root(request: Request):
+    return RedirectResponse("/datum/", status_code=307)
+
+
+@app.api_route("/datum/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def datum_proxy(path: str, request: Request):
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", path)
 
 
 @app.get("/")
