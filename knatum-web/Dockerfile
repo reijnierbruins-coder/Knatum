@@ -4,7 +4,7 @@ COPY package.json ./
 RUN npm install --no-audit --no-fund
 COPY esbuild.mjs ./
 COPY app/static ./app/static
-RUN npm run build && mkdir -p /src/dist && cp app/static/index.html app/static/styles.css /src/dist/ && cp -a app/static/logos /src/dist/logos
+RUN npm run build && mkdir -p /src/dist && cp app/static/index.html app/static/styles.css app/static/nav.css /src/dist/ && cp -a app/static/logos /src/dist/logos
 
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
