@@ -21,12 +21,12 @@ The web signer deliberately does not request seed material. The Android app rema
 | Knatum web workspace | Umbrel app proxy | 8080 |
 | Knots dashboard | via Knatum app proxy at `/knots/` | 3000 |
 | Datum dashboard | via Knatum app proxy at `/datum/` | 7152 |
-| Knots P2P | 18456 | 18456 |
-| Knots RPC | not published | 18457 |
-| Knots whitebind | internal only | 18458 |
-| Datum Stratum | 23339 | 23338 |
+| Knots P2P | 18446 | 18456 |
+| Knots RPC | 18447 | 18447 |
+| Knots whitebind | internal only | 18448 |
+| Datum Stratum | 23338 | 23338 |
 
-The Knots and Datum dashboards are reverse-proxied through the Umbrel app proxy, so they are not exposed as unauthenticated host ports. The Knots RPC cookie is mounted read-only into the web container; RPC is not published to the host. Electrum destinations are restricted to private/LAN or Tailscale IP ranges.
+The Knots and Datum dashboards are reverse-proxied through the Umbrel app proxy. Knots RPC remains published on the established LAN port 18447 for the existing Android watch-only wallet and other local clients; protect it with the existing RPC credentials and firewall. The web container reads the node cookie through a read-only mount. Electrum destinations are restricted to private/LAN or Tailscale IP ranges.
 
 ## Images
 

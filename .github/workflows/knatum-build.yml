@@ -45,8 +45,8 @@ jobs:
           assert services["web"]["image"] == "ghcr.io/reijnierbruins-coder/knatum:0.1.0"
           assert services["knots"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
-          assert "18457:18457" not in str(services["knots"].get("ports", []))
-          assert "23339:23338" in services["datum"]["ports"]
+          assert "18447:18447" in str(services["knots"].get("ports", []))
+          assert "23338:23338" in services["datum"]["ports"]
           print("Knatum Umbrel manifest and service topology validated.")
           PY
       - name: Test server security helpers
