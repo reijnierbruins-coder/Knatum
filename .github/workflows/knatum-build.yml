@@ -207,5 +207,5 @@ jobs:
           test -s /tmp/knatum-health.json
           cat /tmp/knatum-health.json
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
-          curl -fsS http://127.0.0.1:8080/assets/nav.css >/dev/null
-          curl -fsS http://127.0.0.1:8080/assets/app.js >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
