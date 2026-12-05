@@ -102,6 +102,9 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
       - name: Smoke test published web image
         run: |
+          docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
+          grep -q "Platform: linux/amd64" /tmp/knatum-manifests.txt
+          grep -q "Platform: linux/arm64" /tmp/knatum-manifests.txt
           docker pull ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
           docker run -d --name knatum-smoke -p 8080:8080 ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
           for attempt in $(seq 1 30); do
