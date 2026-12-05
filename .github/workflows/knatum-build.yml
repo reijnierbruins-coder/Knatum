@@ -135,7 +135,7 @@ jobs:
           assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
           assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
-          assert '@app.get("/wallet")' in main_py and '@app.get("/datum")' in main_py
+          assert '@app.get("/wallet")' in main_py and '@app.api_route("/datum"' in main_py
           print("Knatum Umbrel manifest, install hooks, store layout and service topology validated.")
           PY
       - name: Check shell hook syntax
