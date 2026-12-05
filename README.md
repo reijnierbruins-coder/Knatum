@@ -1,12 +1,12 @@
 # Knatum — Knettermans Bitcoin Umbrel workspace
 
-Knatum provides one Umbrel entry point for its own isolated Knettermans BLAKE2b Bitcoin Knots node, Datum Gateway and browser watch-only wallet. It does not reuse, stop, or modify separately installed Knettermans apps.
+Knatum opens directly into the original Knettermans Knots dashboard. It runs its own isolated BLAKE2b Knots node, Datum Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
 
 The Wallet Generator is intentionally not included in this release. The browser wallet is watch-only. Signing remains on the separate Android Knettermans Offline Signer; the signer panel is a handoff guide, not an embedded browser signer.
 
 ## App package
 
-The Umbrel app is in [knettermans-knatum/](knettermans-knatum/README.md), at the repository root beside umbrel-app-store.yml, as required by the Umbrel community app-store layout. Its Compose stack always runs Knatum-owned Knots, Datum, Tor and I2P services.
+The Umbrel app is in [knettermans-knatum/](knettermans-knatum/README.md), at the repository root beside umbrel-app-store.yml, as required by the Umbrel community app-store layout. The Umbrel app proxy connects straight to the Knots dashboard on the node container's port 3000. There is no Knatum landing page or iframe proxy in the app startup path. The web workspace remains a separate internal service for the watch-only wallet backend.
 
 The dashboard uses the original Knettermans Knots and Datum pictograms and the original Android Watch-Only Wallet and Offline Signer logos.
 
@@ -20,7 +20,7 @@ Keep the Android signer air-gapped for real funds. The web workspace has not und
 
 Knatum runs an isolated node and uses only its own app-data directory. Separately installed Knots and Datum apps remain untouched and are not reused.
 
-See [node selection and data-safety details](knettermans-knatum/README.md#node-and-gateway-selection). The optional migration script is only for a deliberate move to Knatum's own node data directory; it is not required for normal reuse.
+See [service and data-safety details](knettermans-knatum/README.md#service-layout-and-startup). Knatum uses its own node data directory and does not reuse the separate node app.
 
 ## Build and install status
 
