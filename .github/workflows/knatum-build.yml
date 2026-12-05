@@ -41,6 +41,7 @@ jobs:
           compose = yaml.safe_load(Path("apps/knettermans-knatum/docker-compose.yml").read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["version"] == "0.1.0"
+          assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset

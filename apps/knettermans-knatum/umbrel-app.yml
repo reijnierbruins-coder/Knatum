@@ -16,7 +16,7 @@ dependencies: []
 website: https://github.com/reijnierbruins-coder/Knatum
 repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
-port: 7150
+port: 8080
 path: ""
 icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
 gallery:
