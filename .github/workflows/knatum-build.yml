@@ -77,8 +77,8 @@ jobs:
           assert "7157" not in str(services["datum"].get("ports", []))
           assert 'APP_KNATUM_KNOTS_RPC_PORT="18447"' in exports
           assert 'APP_KNATUM_KNOTS_P2P_PORT="18446"' in exports
-          assert 'APP_KNATUM_DATUM_STRATUM_PORT="24338"
-          assert 'APP_KNATUM_DATUM_API_PORT="7153"' in exports' in exports
+          assert 'APP_KNATUM_DATUM_STRATUM_PORT="24338"' in exports
+          assert 'APP_KNATUM_DATUM_API_PORT="7153"' in exports
           assert "KNET_KNOTS_APP" not in exports and "PAUL_KNOTS_APP" not in exports
           assert "COMPOSE_PROFILES" in exports
           assert 'APP_KNATUM_KNOTS_P2P_HOST_PORT="19446"' in exports
