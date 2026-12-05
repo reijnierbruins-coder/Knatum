@@ -1,19 +1,15 @@
 # Knatum — integrated Knettermans Umbrel workspace
 
-Knatum provides one Umbrel entry point for its own isolated BLAKE2b Knots node, DATUM Gateway and browser watch-only wallet. It always runs its own Knots, Tor, I2P and Datum services; separately installed Knettermans apps are left untouched.
+Knatum opens directly into the original Knettermans Knots dashboard on port 3000. It runs its own isolated BLAKE2b Knots node, DATUM Gateway, Tor and I2P services; separately installed Knettermans apps and their data are left untouched.
 
 The Wallet Generator is intentionally deferred. The web wallet is watch-only. Signing remains on the separate Android Knettermans Offline Signer; the signer panel in Knatum is a handoff guide, not an embedded browser signer.
 
-## Node and gateway selection
+## Service layout and startup
 
-Knatum always uses its own app-data directories and bundled services:
-
-| Service | Knatum behavior |
-|---|---|
-| Knots and Datum | Always run in Knatum-owned containers with Knatum-owned data directories. |
-| Existing standalone apps | Remain installed and are not mounted, stopped, changed or reused. |
-
-Knatum does not mount, stop, restart, copy, migrate, chown or delete the data belonging to the separately installed apps.
+- Umbrel's app proxy points directly to Knatum's Knots container at `APP_KNATUM_KNOTS_NODE_IP:3000`, the same dashboard endpoint used by the standalone Knettermans Knots app.
+- The Knatum web landing page and its reverse-proxy iframe are not in the startup path. Opening the app goes straight to Knots.
+- Knots, Tor, I2P and Datum are ordinary always-on Compose services. There are no Compose profiles whose propagation could accidentally leave the node out of the startup.
+- Knots uses its own data at `app-data/knettermans-knatum/data/knots`; Datum uses its own settings directory. The old standalone apps are not mounted, stopped, changed or reused.
 
 ## Wallet workflow
 
@@ -32,9 +28,9 @@ When Knatum runs its own services:
 
 | Service | Host port | Container port |
 |---|---:|---:|
-| Knatum web workspace | Umbrel app proxy | 8080 |
-| Knots dashboard | via Knatum app proxy at `/knots/` | 3000 |
-| Datum dashboard/API | via Knatum app proxy at `/datum/` | 7153 |
+| Knots dashboard | Umbrel app proxy → Knots container | 3000 |
+| Knatum web workspace | Internal service only; not the app entry point | 8080 |
+| Datum API | Internal service | 7153 |
 | Knots P2P | 19446 | 18446 |
 | Knots RPC | 19447 | 18447 |
 | Knots whitebind | internal only | 18448 |
@@ -42,11 +38,11 @@ When Knatum runs its own services:
 
 When existing Knettermans services are reused, their existing ports remain unchanged (Knots P2P/RPC 18446/18447; Datum Stratum 23338). When the PaulsCode BLAKE2b pair is reused, its existing ports remain unchanged (Knots P2P/RPC 18444/18443; Datum Stratum 23336).
 
-The Knots and Datum dashboards are reverse-proxied through Knatum. A **Back to Knatum** link is added to their HTML dashboards. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
+The app proxy connects directly to the Knots dashboard; there is no intermediate reverse proxy or injected return link. Knatum publishes its RPC endpoint on host port 19447 while the node listens internally on 18447. The existing standalone apps retain their own ports and data.
 
 ## Bundled-node defaults
 
-A fresh bundled installation starts with a 5 GB prune target and block-filter indexes disabled, matching the known-good Knettermans Knots defaults for a pruned node. If a migrated settings file enables block-filter indexes while pruning is active, the pre-start hook disables those incompatible indexes. The hook also preserves and moves aside an old entrypoint-generated bitcoin.conf that can cause duplicate RPC bind failures, repairs ownership of node configuration files, and starts Tor/I2P before Knots so the first node start receives its hidden-service configuration. Existing chain data is not deleted.
+A fresh bundled installation starts with a 5 GB prune target and block-filter indexes disabled, matching the known-good Knettermans Knots defaults for a pruned node. If a migrated settings file enables block-filter indexes while pruning is active, the pre-start hook disables those incompatible indexes. The hook also preserves and moves aside an old entrypoint-generated bitcoin.conf that can cause duplicate RPC bind failures, repairs ownership of node configuration files, and starts Tor/I2P before the Knots dashboard/node container. Existing chain data is not deleted.
 
 Tor control credentials are generated locally by the app's pre-install hook before Docker Compose pulls images. The generated secret is stored in the app-data directory with restrictive permissions; Tor receives only the derived `HashedControlPassword`.
 
