@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-import main
+from app import main
 
 
 def test_wallet_scan_uses_knots_rpc_descriptors(monkeypatch):
