@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - "umbrel-app-store.yml"
       - "knatum-web/**"
       - "knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
@@ -14,6 +15,7 @@ on:
     branches:
       - main
     paths:
+      - "umbrel-app-store.yml"
       - "knatum-web/**"
       - "knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
@@ -21,7 +23,6 @@ on:
       - "knatum/BUILD-STATUS.md"
 permissions:
   contents: read
-  packages: write
 
 jobs:
   validate:
@@ -40,6 +41,9 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import yaml
+          store_path = Path("umbrel-app-store.yml")
+          store = yaml.safe_load(store_path.read_text())
+          assert store["id"] == "knettermans"
           manifest_path = Path("knettermans-knatum/umbrel-app.yml")
           compose_path = Path("knettermans-knatum/docker-compose.yml")
           assert manifest_path.is_file(), "Umbrel app must be at the store root"
@@ -78,6 +82,8 @@ jobs:
           assert "HashedControlPassword" not in torrc or "$TOR_CONTROL_HASH" in torrc
           assert "39AF5EEFA4FC1D986022FDFB13663669" not in prestart + torrc
           print("Knatum Umbrel manifest, store layout and service topology validated.")
+      - name: Check shell hook syntax
+        run: bash -n knettermans-knatum/hooks/pre-start knettermans-knatum/exports.sh
           PY
       - name: Test server security helpers
         env:
@@ -93,6 +99,9 @@ jobs:
           npm run build
 
   build-web:
+    permissions:
+      contents: read
+      packages: write
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
     runs-on: ubuntu-latest
@@ -115,7 +124,7 @@ jobs:
           sbom: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knatum:${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || '0.1.0' }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && '0.1.0') || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
