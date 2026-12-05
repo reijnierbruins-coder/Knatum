@@ -112,11 +112,12 @@ async def electrum_scan(body: ElectrumScan) -> dict[str, Any]:
     for value in body.script_hashes:
         if len(value) != 64 or any(c not in "0123456789abcdefABCDEF" for c in value):
             raise HTTPException(status_code=400, detail="Invalid Electrum script hash")
-    await validate_electrum_host(body.host, body.port)
+    addresses = await validate_electrum_host(body.host, body.port)
+    connect_host = addresses[0]
     tls_context = ssl.create_default_context() if body.tls else None
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(body.host, body.port, ssl=tls_context, server_hostname=body.host if body.tls else None),
+            asyncio.open_connection(connect_host, body.port, ssl=tls_context, server_hostname=body.host if body.tls else None),
             timeout=10,
         )
     except Exception:

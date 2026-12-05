@@ -1,5 +1,5 @@
 import ipaddress
-from main import _allowed_ip
+from app.main import _allowed_ip
 
 
 def test_private_and_tailscale_addresses_allowed():

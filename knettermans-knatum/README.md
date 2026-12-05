@@ -1,26 +1,20 @@
 # Knatum — integrated Knettermans Umbrel app
 
-Knatum is packaged as one Umbrel app with four integrated components:
+Knatum is one Umbrel installation containing the Knettermans BLAKE2b Knots node, Knettermans Datum Gateway, a browser watch-only wallet and an offline-signing handoff to the Android Knettermans Offline Signer. The Wallet Generator is intentionally deferred.
 
-1. **Knettermans Knots** — BLAKE2b Bitcoin node and its full node dashboard.
-2. **Knettermans Datum** — BLAKE2b DATUM Gateway and miner dashboard.
-3. **Watch-only wallet workspace** — xpub/fingerprint-based wallet operations.
-4. **Offline signing workspace** — local signing workflow; keep the Android Signer as the air-gapped option.
+## Wallet workflow
 
-The Wallet Generator is intentionally not part of this release.
+- Import a BIP84 account xpub and its master fingerprint. Private keys and recovery phrases are never requested by the web app.
+- Connect to a private LAN or Tailscale Electrum server (Fulcrum/Frigate-compatible Electrum protocol).
+- Scan receive and change branches with the 75-address gap limit.
+- Review addresses, transaction IDs and UTXOs; coinbase outputs use the existing maturity thresholds (6,480 confirmations before height 979920 and 25,920 from height 979920).
+- Create a BIP84 PSBT with per-input unified SIGHASH_ALL (0x21), compact witness UTXOs and BIP32 derivation metadata.
+- Save the unsigned PSBT and sign it on the Android Offline Signer. Import the signed PSBT back into Knatum.
+- The browser checks the wallet fingerprint, BIP84 derivation paths and 0x21 signature markers. Knots then finalizes and checks the transaction against the mempool. Broadcasting requires a separate explicit confirmation.
 
-## Images and runtime independence
+The web signer deliberately does not request seed material. The Android app remains the air-gapped signer. A browser page cannot protect secrets from a compromised Umbrel host.
 
-The Knots and Datum containers use Knettermans-owned GHCR images:
-
-- `ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1`
-- `ghcr.io/reijnierbruins-coder/knettermans-datum:1.1.3.1`
-
-They are not runtime dependencies on Paul's Umbrel apps or app store. The web workspace is published as `ghcr.io/reijnierbruins-coder/knatum:0.1.0`. Tor and i2pd are pinned third-party infrastructure images.
-
-The current source pins for the custom node and gateway images are documented in the repository's existing app-store README. A fully self-contained source mirror still requires the exact upstream source trees and all their licence files to be vendored; image ownership and runtime independence do not by themselves mean every upstream source file is mirrored here.
-
-## Ports
+## Integrated services and ports
 
 | Service | Host port | Container port |
 |---|---:|---:|
@@ -32,33 +26,31 @@ The current source pins for the custom node and gateway images are documented in
 | Knots whitebind | internal only | 18458 |
 | Datum Stratum | 23339 | 23338 |
 
-The alternate host ports allow Knatum to be installed beside the old separate Knettermans apps during preparation. Once the old apps are stopped and the migration is verified, ports can be switched to the previous public values (7154, 7159, 18446 and 23338) in a later controlled release.
+Alternate host ports allow preparation while the old separate Knettermans apps still exist. The Knots RPC cookie is mounted read-only into the web container; RPC is not published to the host. Electrum destinations are restricted to private/LAN or Tailscale IP ranges.
 
-## Install from this repository
+## Images
 
-The Umbrel community app store reads the repository's default branch. The integration branch is `knatum/standalone-build`; it must be merged to `main` (or selected as the store's configured branch, if supported by your umbrelOS version) before adding the store URL:
+Knots and Datum use Knettermans-owned GHCR images. The web image is built from `knatum-web/` and published by `.github/workflows/knatum-build.yml`. Tor and i2pd are pinned infrastructure images. Existing source pins and upstream attribution are recorded in the root app-store snapshot README.
 
-`https://github.com/reijnierbruins-coder/Knatum`
+## Existing node migration
 
-In Umbrel: App Store → ⋯ → Community App Stores → Add.
-
-## Existing node migration — do not skip
-
-Knatum creates its own data directory. It does **not** automatically attach to or overwrite the old Knettermans Knots data.
+Knatum uses its own app-data directory. It does not automatically attach to the old app's live chain data.
 
 1. Back up the existing node data.
-2. Stop the old Knettermans Knots and Datum apps. Do not uninstall them.
-3. Run `scripts/migrate-knots-data.sh` on the Umbrel host, setting `SOURCE` and `DEST` if your paths differ.
-4. Start Knatum and verify the existing chain opens and the expected height is shown.
-5. Check the Knots dashboard, RPC, Datum dashboard and Stratum connection.
-6. Keep the old app data until the new stack has been stable and independently backed up.
+2. Stop the old Knettermans Knots and Datum apps.
+3. On the Umbrel host, run the migration script with `STOPPED=YES`, setting `SOURCE` and `DEST` if paths differ:
+   ```bash
+   STOPPED=YES ./scripts/migrate-knots-data.sh
+   ```
+4. Start Knatum and confirm the existing chain height, node health, Datum dashboard and Stratum service.
+5. Keep the old app-data directories and backup until the new stack is proven stable.
 
-The migration script copies data only. It refuses to overwrite a non-empty destination and does not delete the source. Never run two Knots processes against the same data directory.
+The script copies data and settings only. It never deletes or edits the source. Never run two Knots processes against the same data directory.
 
-## Credentials and wallet safety
+## Community App Store
 
-Knots RPC credentials are persisted in Knatum's private app data and are not published to the browser. The web bridge mounts the node data directory read-only to read the cookie. RPC is not published to the host. Wallet seeds and passphrases must never be sent to the server or logged. A browser signer cannot provide the same assurance as a genuinely offline device: a compromised Umbrel host could serve altered JavaScript. Keep the Android Offline Signer for air-gapped signing.
+Umbrel reads the app definitions from the repository's default branch. The current development branch is `knatum/standalone-build`; merge it to the default branch before adding `https://github.com/reijnierbruins-coder/Knatum` as a community store. The repository and GHCR packages must be readable by the Umbrel host (public, or otherwise authenticated in a supported way).
 
-## Status
+## Release caution
 
-This package combines the existing node and gateway images into one Umbrel installation. The browser wallet port and its end-to-end PSBT workflow still require full integration and verification before this can be described as a production-ready wallet release. Do not use the browser signer with real funds until those tests and an independent security review are complete.
+This is an integrated development release, not a security-audited production wallet. Test the PSBT round trip against a disposable/regtest node before real funds. The existing Android offline signer should remain the trusted signing device.
