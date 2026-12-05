@@ -93,7 +93,7 @@ jobs:
         with:
           context: ./knatum-web
           file: ./knatum-web/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           provenance: true
           sbom: true
