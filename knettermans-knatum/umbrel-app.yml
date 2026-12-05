@@ -20,7 +20,7 @@ port: 7150
 path: ""
 icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
 gallery:
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/knatum/standalone-build/umbrel-main%20%283%29/umbrel-main/Knots%20Pictogram%20.jpg
+  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 defaultUsername: ""
 defaultPassword: ""
@@ -28,3 +28,8 @@ releaseNotes: >-
   Initial integrated Knatum app-store package. Includes the Knettermans Knots
   node, Knettermans Datum gateway and Knatum web workspace. Use the documented
   migration procedure before moving an existing node data directory.
+
+backupIgnore:
+  - data/knots/blocks
+  - data/knots/chainstate
+  - data/knots/indexes
