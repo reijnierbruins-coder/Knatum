@@ -97,7 +97,7 @@ if has_profile "bundled-datum"; then
     cat > "${DATUM_CONFIG}" <<'JSON'
 {
   "bitcoind": {"rpcuser": "auto-configure-on-install", "rpcpassword": "auto-configure-on-install", "rpcurl": "auto-configure-on-install"},
-  "api": {"listen_port": 7152, "modify_conf": true, "admin_password": "umbrel"},
+  "api": {"listen_port": 7153, "modify_conf": true, "admin_password": "umbrel"},
   "mining": {"pool_address": "", "coinbase_tag_primary": "Knettermans Datum", "coinbase_tag_secondary": "Knettermans Datum", "pow_algorithm": "auto"},
   "stratum": {"listen_port": 23338, "vardiff_min": "274877906944", "vardiff_below_pool_min": true, "password_difficulty": true},
   "logger": {"log_level_console": 2},
@@ -121,7 +121,8 @@ JSON
      --arg pass "${APP_KNATUM_KNOTS_RPC_PASS}" \
      --arg url "${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}" \
      --arg admin "${APP_PASSWORD:-umbrel}" \
-     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' \
+     --arg api_port "${APP_KNATUM_DATUM_API_PORT:-7153}" \
+     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | .api.listen_port=($api_port|tonumber) | if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' \
      "${DATUM_CONFIG}" > "${DATUM_CONFIG}.tmp"
   mv "${DATUM_CONFIG}.tmp" "${DATUM_CONFIG}"
   chmod 600 "${DATUM_CONFIG}"
