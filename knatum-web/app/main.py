@@ -29,7 +29,11 @@ RPC_COOKIE_FILE = os.environ.get("KNOTS_RPC_COOKIE_FILE", "/run/knots/.cookie")
 RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
-CGNAT = ipaddress.ip_network("100.64.0.0/10")
+ALLOWED_ELECTRUM_NETWORKS = tuple(ipaddress.ip_network(value) for value in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10",
+    "::1/128", "fc00::/7", "fe80::/10",
+))
 
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
@@ -93,7 +97,7 @@ class BroadcastRequest(BaseModel):
 
 def _allowed_ip(address: str) -> bool:
     ip = ipaddress.ip_address(address)
-    return ip.is_private or ip.is_loopback or ip.is_link_local or ip in CGNAT
+    return any(ip.version == network.version and ip in network for network in ALLOWED_ELECTRUM_NETWORKS)
 
 
 async def validate_electrum_host(host: str, port: int) -> list[str]:
