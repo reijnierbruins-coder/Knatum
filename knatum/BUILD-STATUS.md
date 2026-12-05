@@ -1,44 +1,47 @@
 # Knatum integration — current verified repository state
 
-Repository: `reijnierbruins-coder/Knatum`
-Development branch for Umbrel store readiness: `fix/umbrel-store-readiness`
+Repository: reijnierbruins-coder/Knatum
+Work branch: fix/knatum-existing-node-and-ui
+Current base: main at 94be928703ddb653ed08914ae2b25b3de014f018
 
-This PR prepares the existing integration for Umbrel community-store discovery and adds a corrected CI path. It does not claim that a live Umbrel installation or a real-money wallet workflow has been tested.
+This branch addresses the first-install port collision, bundled-node defaults, dashboard navigation and native wallet-section navigation. It does not claim that a live Umbrel installation or a real-money wallet workflow has been tested.
 
-## What this change addresses
+## What this branch changes
 
-- Places the app definition at repository root in `knettermans-knatum/`, beside `umbrel-app-store.yml`, as required by the community app-store layout.
-- Updates CI, documentation and validation paths to match the root-level app directory.
-- Runs the multi-architecture image build and container smoke test for same-repository pull requests, rather than only on pushes to the default branch.
-- Makes the Docker architecture checks tolerate variable whitespace in Buildx output.
-- Generates a random Tor control password locally on the Umbrel host, stores it in the app-data directory with mode 600, and derives the Tor `HashedControlPassword` at startup. No fixed password or fixed hash is stored in the repository.
-
-## Existing implementation
-
-The app combines Knettermans Bitcoin Knots, Knettermans Datum Gateway, Tor, i2pd, the Knatum browser watch-only wallet and an offline-signing handoff to the Android Knettermans Offline Signer. The Wallet Generator remains intentionally excluded.
-
-The browser wallet uses a BIP84 account xpub and fingerprint, a private Electrum connection, a 75-address gap limit, UTXO review, PSBT construction and offline signing handoff. It does not request seed phrases or private keys.
+- Detects an installed Knettermans BLAKE2b Knots app and reuses its node IP, RPC port, RPC cookie and data directory read-only.
+- Reuses the matching Knettermans Datum app when installed; otherwise starts only the Datum service needed by Knatum.
+- Detects and reuses the compatible PaulsCode BLAKE2b Knots/Datum pair.
+- Uses Docker Compose profiles so Knatum does not start duplicate Knots, Datum, Tor or I2P services when existing services are reused.
+- Keeps a self-contained bundled mode for a clean Umbrel installation.
+- Seeds the bundled node with the known-good 5 GB prune defaults, disables block-filter indexes while pruning is active, repairs stale entrypoint-generated RPC configuration, and starts Tor/I2P before the bundled node.
+- Adds a Back to Knatum link to proxied Knots and Datum HTML dashboards.
+- Makes the wallet and signer-handoff section links native anchors, so they still navigate if the browser JavaScript bundle fails to load.
+- Makes the signer panel explicitly describe the current scope: it is an Android offline-signing handoff guide, not an embedded browser signer.
+- Updates the web image to 0.1.2 and expands CI validation for the profiles, hooks and navigation.
 
 ## Data safety
 
-The app uses its own app-data directory. The migration script is copy-only and refuses to overwrite a non-empty destination. This PR does not install Knatum, stop existing services, copy chain data, or alter the user's live Knots/Datum data. Keep the old app-data directories and a backup until a separate migration rehearsal has been completed.
+When an existing compatible node is detected, Knatum mounts its data directory read-only into the web service to read the RPC cookie. It does not stop, restart, copy, migrate, chown or delete that node's data.
 
-## Validation still required
+When no compatible node is detected, Knatum uses its own app-data directory for the bundled node. The optional migration script remains copy-only and refuses to overwrite a non-empty destination. Do not run it for the normal existing-node reuse path.
 
-The new GitHub Actions run must pass all of the following:
-1. Manifest and Compose validation with the root-level app path.
-2. Python security tests.
-3. Browser bundle build.
-4. AMD64 and ARM64 image manifest checks.
-5. Pull and run the published candidate image.
-6. HTTP health endpoint, dashboard HTML and bundled JavaScript smoke checks.
+## Validation
 
-Even if CI passes, the following remain unverified: adding the store to the live Umbrel host, Knots/Datum service startup against a copied pruned chain, live Electrum scanning, Android PSBT round trip, regtest broadcast, and production security review.
+The branch's GitHub Actions run must pass:
+1. Manifest and Compose validation, including manifest version 1.1 and the service profiles.
+2. Shell syntax checks for the exports and lifecycle hooks.
+3. Synthetic profile-selection tests for clean Umbrel, existing Knettermans services and the PaulsCode BLAKE2b pair.
+4. Python security and dashboard-navigation tests.
+5. Browser bundle build.
+6. AMD64 and ARM64 image manifest checks.
+7. Pull/run smoke test of the candidate web image and its health endpoint/assets.
+
+A passing CI run does not replace testing on both target Umbrel machines. Still unverified until the user tests: live existing-node detection on the actual Umbrel host, live Knots RPC cookie access, node synchronization, Datum RPC connectivity, dashboard return navigation, Electrum scanning, Android PSBT round trip, regtest broadcast and production security review.
 
 ## Installation sequence
 
-After the PR is reviewed and merged to `main`, the public repository can be added in Umbrel under Community App Stores using:
+Review and merge this branch to main only after CI passes. The public repository can then be added in Umbrel under Community App Stores using:
 
-`https://github.com/reijnierbruins-coder/Knatum`
+https://github.com/reijnierbruins-coder/Knatum
 
-The GHCR images must be publicly readable by the Umbrel host. Do not remove the old apps or their data until the migration has been tested and the new stack is verified.
+The GHCR images must be publicly readable by the Umbrel host. Do not remove the old apps or their data as part of this test.
