@@ -6,8 +6,8 @@ version: "0.1.5"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
-  watch-only wallet. Reuses compatible Knettermans or PaulsCode BLAKE2b node
-  services already installed on Umbrel; otherwise starts its own services.
+  watch-only wallet. Runs its own isolated Knots node, DATUM Gateway, Tor and
+  I2P services; it does not depend on separately installed Knettermans apps.
   Signing remains on the separate Android Knettermans Offline Signer.
 developer: Knettermans
 submitter: Knettermans
