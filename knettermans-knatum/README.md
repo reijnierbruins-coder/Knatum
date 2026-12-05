@@ -12,7 +12,7 @@ Knatum is one Umbrel installation containing the Knettermans BLAKE2b Knots node,
 - Save the unsigned PSBT and sign it on the Android Offline Signer. Import the signed PSBT back into Knatum.
 - The browser checks the wallet fingerprint, BIP84 derivation paths and 0x21 signature markers. Knots then finalizes and checks the transaction against the mempool. Broadcasting requires a separate explicit confirmation.
 
-The web signer deliberately does not request seed material. The Android app remains the air-gapped signer. A browser page cannot protect secrets from a compromised Umbrel host.
+The browser wallet deliberately does not request seed material. The Android app remains the air-gapped signer. A browser page cannot protect secrets from a compromised Umbrel host.
 
 ## Integrated services and ports
 
@@ -21,7 +21,7 @@ The web signer deliberately does not request seed material. The Android app rema
 | Knatum web workspace | Umbrel app proxy | 8080 |
 | Knots dashboard | via Knatum app proxy at `/knots/` | 3000 |
 | Datum dashboard | via Knatum app proxy at `/datum/` | 7152 |
-| Knots P2P | 18446 | 18456 |
+| Knots P2P | 18446 | 18446 |
 | Knots RPC | 18447 | 18447 |
 | Knots whitebind | internal only | 18448 |
 | Datum Stratum | 23338 | 23338 |
