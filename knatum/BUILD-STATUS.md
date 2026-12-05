@@ -14,6 +14,7 @@ The new app is `knettermans-knatum/`. It defines one Umbrel app with:
 - Tor and i2pd services.
 - Knatum web workspace behind the Umbrel app proxy.
 - Knots and Datum dashboards reverse-proxied through the web service so they are not exposed as separate unauthenticated dashboard ports.
+- Original Knettermans Knots and Datum pictograms and the original Android Watch-Only Wallet and Offline Signer logos are bundled in the web image.
 - Knots RPC on the established LAN port 18447, P2P on 18446 and Datum Stratum on 23338, preserving the existing Knettermans port plan.
 
 The current app uses new internal container IPs (Knots .70, Datum .71, web .72) to avoid colliding with the old app containers. Stop the old Knots and Datum apps before starting Knatum.
