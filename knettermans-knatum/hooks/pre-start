@@ -42,4 +42,5 @@ HiddenServiceDir /data/app-${APP_ID}-rpc
 HiddenServicePort ${APP_KNATUM_KNOTS_RPC_PORT} ${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}
 TORRC
 chmod 600 "${APP_DATA_DIR}/torrc"
+chown 1000:1000 "${APP_DATA_DIR}/torrc"
 # Existing Knots data is never copied or deleted automatically.
