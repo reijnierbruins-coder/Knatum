@@ -75,11 +75,14 @@ jobs:
           assert any(str(p).endswith(":23338") for p in services["datum"]["ports"])
           assert "7156" not in str(services["knots"].get("ports", []))
           assert "7157" not in str(services["datum"].get("ports", []))
-          assert 'APP_KNATUM_KNOTS_RPC_PORT="18447"' in exports
-          assert 'APP_KNATUM_KNOTS_P2P_PORT="18446"' in exports
-          assert 'APP_KNATUM_DATUM_STRATUM_PORT="23338"' in exports
-          assert "knettermans-knots" in exports and "paulscode-knots-blake2b" in exports
+          assert 'APP_KNATUM_KNOTS_RPC_PORT="19447"' in exports
+          assert 'APP_KNATUM_KNOTS_P2P_PORT="19446"' in exports
+          assert 'APP_KNATUM_DATUM_STRATUM_PORT="24338"' in exports
+          assert "KNET_KNOTS_APP" not in exports and "PAUL_KNOTS_APP" not in exports
           assert "COMPOSE_PROFILES" in exports
+          assert 'APP_KNATUM_KNOTS_P2P_HOST_PORT="19446"' in exports
+          assert 'APP_KNATUM_KNOTS_RPC_HOST_PORT="19447"' in exports
+          assert 'APP_KNATUM_DATUM_STRATUM_HOST_PORT="24338"' in exports
           assert "bundled-standalone" in exports
           assert "KNET_KNOTS_APP" not in exports and "PAUL_KNOTS_APP" not in exports
           assert services["knots"]["profiles"] == ["bundled-knots"]
