@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
 APP_DATA_DIR="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")"
 mkdir -p "${APP_DATA_DIR}/data/knots" "${APP_DATA_DIR}/data/datum/settings" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
 DATUM_CONFIG="${APP_DATA_DIR}/data/datum/settings/datum_gateway_config.json"
+TOR_ENV_FILE="${APP_DATA_DIR}/tor-control.env"
+
 if [[ ! -f "${DATUM_CONFIG}" ]]; then
   cat > "${DATUM_CONFIG}" <<'JSON'
 {
@@ -16,9 +19,42 @@ if [[ ! -f "${DATUM_CONFIG}" ]]; then
 JSON
 fi
 if ! jq empty "${DATUM_CONFIG}" >/dev/null 2>&1; then echo "Knatum: Datum config is invalid JSON; refusing to start."; exit 1; fi
+
 for name in APP_KNATUM_KNOTS_RPC_USER APP_KNATUM_KNOTS_RPC_PASS APP_KNATUM_KNOTS_NODE_IP APP_KNATUM_KNOTS_RPC_PORT; do
   if [[ -z "${!name:-}" ]]; then echo "Knatum: missing required export ${name}."; exit 1; fi
 done
+
+# Generate the Tor control secret once. Keep it outside the repository and preserve it across upgrades.
+if [[ ! -s "${TOR_ENV_FILE}" ]]; then
+  command -v openssl >/dev/null 2>&1 || { echo "Knatum: openssl is required to generate Tor control credentials."; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "Knatum: python3 is required to derive the Tor control password hash."; exit 1; }
+  TOR_CONTROL_PASSWORD="$(openssl rand -hex 32)"
+  umask 077
+  printf 'TOR_CONTROL_PASSWORD=%s\n' "${TOR_CONTROL_PASSWORD}" > "${TOR_ENV_FILE}"
+else
+  if ! grep -Eq '^TOR_CONTROL_PASSWORD=[0-9a-f]{64}$' "${TOR_ENV_FILE}"; then
+    echo "Knatum: Tor control credential file is invalid; refusing to start."
+    exit 1
+  fi
+  TOR_CONTROL_PASSWORD="$(sed -n 's/^TOR_CONTROL_PASSWORD=//p' "${TOR_ENV_FILE}")"
+fi
+chmod 600 "${TOR_ENV_FILE}"
+
+TOR_CONTROL_HASH="$(python3 - "${TOR_CONTROL_PASSWORD}" <<'PY'
+import hashlib
+import os
+import sys
+
+password = sys.argv[1].encode("ascii")
+specifier = 0x60
+salt = os.urandom(8)
+count = (16 + (specifier & 0x0f)) << ((specifier >> 4) + 6)
+material = (salt + password) * ((count // (len(salt) + len(password))) + 1)
+digest = hashlib.sha1(material[:count]).digest()
+print("16:" + salt.hex() + format(specifier, "02x") + digest.hex())
+PY
+)"
+
 jq --arg user "$APP_KNATUM_KNOTS_RPC_USER" \
    --arg pass "$APP_KNATUM_KNOTS_RPC_PASS" \
    --arg url "${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}" \
@@ -30,12 +66,13 @@ chmod 600 "${DATUM_CONFIG}"
 chown -R 1000:1000 "${APP_DATA_DIR}/data/datum"
 chown -R 1000:1000 "${APP_DATA_DIR}/data/i2pd"
 chown 1000:1000 "${APP_DATA_DIR}/data/knots" "${APP_DATA_DIR}/tor"
+
 cat > "${APP_DATA_DIR}/torrc" <<TORRC
 SocksPort 0.0.0.0:9050
 ControlPort 0.0.0.0:9051
 CookieAuthentication 1
 CookieAuthFileGroupReadable 1
-HashedControlPassword 16:39AF5EEFA4FC1D986022FDFB13663669FE50FB6DE9A3B4FE4FC7D82010
+HashedControlPassword ${TOR_CONTROL_HASH}
 HiddenServiceDir /data/app-${APP_ID}-p2p
 HiddenServicePort ${APP_KNATUM_KNOTS_P2P_PORT} ${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_TOR_PORT}
 HiddenServiceDir /data/app-${APP_ID}-rpc
@@ -43,4 +80,5 @@ HiddenServicePort ${APP_KNATUM_KNOTS_RPC_PORT} ${APP_KNATUM_KNOTS_NODE_IP}:${APP
 TORRC
 chmod 600 "${APP_DATA_DIR}/torrc"
 chown 1000:1000 "${APP_DATA_DIR}/torrc"
+
 # Existing Knots data is never copied or deleted automatically.

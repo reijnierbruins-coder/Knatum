@@ -5,20 +5,24 @@ on:
     branches:
       - main
     paths:
+      - "umbrel-app-store.yml"
       - "knatum-web/**"
-      - "apps/knettermans-knatum/**"
+      - "knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
+      - "README.md"
+      - "knatum/BUILD-STATUS.md"
   push:
     branches:
       - main
-      - knatum/standalone-build
     paths:
+      - "umbrel-app-store.yml"
       - "knatum-web/**"
-      - "apps/knettermans-knatum/**"
+      - "knettermans-knatum/**"
       - ".github/workflows/knatum-build.yml"
+      - "README.md"
+      - "knatum/BUILD-STATUS.md"
 permissions:
   contents: read
-  packages: write
 
 jobs:
   validate:
@@ -37,8 +41,15 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import yaml
-          manifest = yaml.safe_load(Path("apps/knettermans-knatum/umbrel-app.yml").read_text())
-          compose = yaml.safe_load(Path("apps/knettermans-knatum/docker-compose.yml").read_text())
+          store_path = Path("umbrel-app-store.yml")
+          store = yaml.safe_load(store_path.read_text())
+          assert store["id"] == "knettermans"
+          manifest_path = Path("knettermans-knatum/umbrel-app.yml")
+          compose_path = Path("knettermans-knatum/docker-compose.yml")
+          assert manifest_path.is_file(), "Umbrel app must be at the store root"
+          assert compose_path.is_file(), "Compose file missing from root app directory"
+          manifest = yaml.safe_load(manifest_path.read_text())
+          compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["version"] == "0.1.0"
           assert manifest["port"] == 8080
@@ -51,8 +62,7 @@ jobs:
           assert services["knots"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           knots_ports = str(services["knots"].get("ports", []))
-          datum_ports = str(services["datum"].get("ports", []))
-          exports = Path("apps/knettermans-knatum/exports.sh").read_text()
+          exports = Path("knettermans-knatum/exports.sh").read_text()
           assert "APP_KNATUM_KNOTS_RPC_PORT" in knots_ports
           assert "APP_KNATUM_KNOTS_P2P_PORT" in knots_ports
           assert any(str(p).endswith(":23338") for p in services["datum"]["ports"])
@@ -61,8 +71,20 @@ jobs:
           assert 'APP_KNATUM_KNOTS_RPC_PORT="18447"' in exports
           assert 'APP_KNATUM_KNOTS_P2P_PORT="18446"' in exports
           assert 'APP_KNATUM_DATUM_STRATUM_PORT="23338"' in exports
-          print("Knatum Umbrel manifest and service topology validated.")
+          knots_env = services["knots"].get("env_file", [])
+          assert any("tor-control.env" in str(item) for item in knots_env), "Tor secret must be loaded from generated env file"
+          assert "TOR_CONTROL_PASSWORD" not in str(services["knots"].get("environment", {})), "Do not hard-code Tor control password"
+          prestart = Path("knettermans-knatum/hooks/pre-start").read_text()
+          torrc = Path("knettermans-knatum/torrc.template").read_text()
+          assert "openssl rand -hex 32" in prestart
+          assert "tor-control.env" in prestart
+          assert "HashedControlPassword" in prestart
+          assert "HashedControlPassword" not in torrc or "$TOR_CONTROL_HASH" in torrc
+          assert "39AF5EEFA4FC1D986022FDFB13663669" not in prestart + torrc
+          print("Knatum Umbrel manifest, store layout and service topology validated.")
           PY
+      - name: Check shell hook syntax
+        run: bash -n knettermans-knatum/hooks/pre-start knettermans-knatum/exports.sh
       - name: Test server security helpers
         env:
           PYTHONPATH: knatum-web
@@ -77,7 +99,10 @@ jobs:
           npm run build
 
   build-web:
-    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
     runs-on: ubuntu-latest
     steps:
@@ -98,20 +123,22 @@ jobs:
           provenance: true
           sbom: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/knatum:0.1.0
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && '0.1.0') || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
-          grep -q "Platform: linux/amd64" /tmp/knatum-manifests.txt
-          grep -q "Platform: linux/arm64" /tmp/knatum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-manifests.txt
           docker pull ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
           docker run -d --name knatum-smoke -p 8080:8080 ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
+          cleanup() { docker rm -f knatum-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/api/health >/tmp/knatum-health.json; then break; fi
             sleep 2
           done
+          test -s /tmp/knatum-health.json
           cat /tmp/knatum-health.json
           curl -fsS http://127.0.0.1:8080/ | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/assets/app.js >/dev/null
-          docker rm -f knatum-smoke

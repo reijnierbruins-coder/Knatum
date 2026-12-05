@@ -25,6 +25,8 @@ services:
 
   knots:
     image: ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1
+    env_file:
+      - ${APP_DATA_DIR}/tor-control.env
     user: "1000:1000"
     restart: on-failure
     stop_grace_period: 15m30s
@@ -50,7 +52,6 @@ services:
       TOR_HOST: "${APP_KNATUM_TOR_IP}"
       TOR_SOCKS_PORT: "9050"
       TOR_CONTROL_PORT: "9051"
-      TOR_CONTROL_PASSWORD: "moneyprintergobrrr"
       I2P_HOST: "${APP_KNATUM_I2P_IP}"
       I2P_SAM_PORT: "7656"
       BITCOIND_IP: "${APP_KNATUM_KNOTS_NODE_IP}"
