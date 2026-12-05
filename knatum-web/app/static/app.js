@@ -1,6 +1,6 @@
 import * as bitcoin from "bitcoinjs-lib";
 import { BIP32Factory } from "bip32";
-import * as ecc from "tiny-secp256k1";
+import * as ecc from "@bitcoin-js/tiny-secp256k1-asmjs";
 import { sha256 } from "@noble/hashes/sha256";
 import { Buffer } from "buffer";
 
