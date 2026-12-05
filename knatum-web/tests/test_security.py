@@ -62,3 +62,51 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     app_js = (static / "app.js").read_text()
     assert 'activateTab("watch")' in app_js
     assert "/knatum-api/wallet/scan" in app_js
+
+
+
+def test_root_proxy_serves_visible_navigation_and_all_logo_assets(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    upstream_html = (
+        "<!doctype html><html><head><title>Knots</title></head>"
+        "<body><div id='app'>Original Knots dashboard</div></body></html>"
+    )
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def request(self, method, url, **kwargs):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=upstream_html,
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.get("/")
+
+        assert response.status_code == 200
+        assert response.headers["x-knatum-navigation"] == "present"
+        assert response.text.index('id="knatum-global-nav"') < response.text.index("Original Knots dashboard")
+        for href in ("/", "/datum/", "/wallet#watch", "/wallet#signer"):
+            assert f'href="{href}"' in response.text
+        for logo in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
+            assert f'/knatum-assets/logos/{logo}' in response.text
+            asset = client.get(f"/knatum-assets/logos/{logo}")
+            assert asset.status_code == 200
+            assert len(asset.content) > 100
+        css = client.get("/knatum-assets/nav.css")
+        assert css.status_code == 200
+        assert "#knatum-global-nav" in css.text

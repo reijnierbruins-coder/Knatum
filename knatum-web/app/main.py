@@ -123,11 +123,22 @@ def add_knatum_return_link(html: str) -> str:
         '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/knatum-assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
         '</nav>'
     )
-    html = re.sub(r"</head>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
+    # Insert the stylesheet in the head where possible, with safe fallbacks for
+    # minimal HTML shells that omit explicit head/body tags.
+    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
+    elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"(<html\b[^>]*>)", r"\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
+    else:
+        html = stylesheet + html
+
     body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
-    return nav + html
+    html_tag = re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE)
+    if html_tag:
+        return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
+    return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
 
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
@@ -147,22 +158,31 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Dashboard service is not available") from None
     content = upstream.content
-    content_type = upstream.headers.get("content-type", "")
-    if any(t in content_type for t in ("text/html", "text/css", "javascript", "application/json", "manifest")):
-        try:
-            body = content.decode("utf-8")
+    content_type = upstream.headers.get("content-type", "").lower()
+    navigation_status = "not-html"
+    should_rewrite_text = any(t in content_type for t in ("text/html", "text/css", "javascript", "application/json", "manifest"))
+    try:
+        decoded = content.decode("utf-8") if should_rewrite_text or request.url.path == "/" else ""
+        # Detect HTML even when the upstream dashboard sends a generic MIME type.
+        is_html = "text/html" in content_type or (
+            request.url.path == "/" and bool(re.match(r"\s*(?:<!doctype\s+html|<html\b)", decoded, re.IGNORECASE))
+        )
+        if should_rewrite_text and decoded:
             for root in ("/api/", "/assets/", "/static/", "/favicon", "/manifest", "/_next/"):
-                body = body.replace('"' + root, '"' + prefix + root)
-                body = body.replace("'" + root, "'" + prefix + root)
-                body = body.replace('href="' + root, 'href="' + prefix + root)
-                body = body.replace('src="' + root, 'src="' + prefix + root)
-                body = body.replace("url(" + root, "url(" + prefix + root)
-            if "text/html" in content_type:
-                body = add_knatum_return_link(body)
-            content = body.encode("utf-8")
-        except UnicodeDecodeError:
-            pass
-    response_headers = {}
+                decoded = decoded.replace('"' + root, '"' + prefix + root)
+                decoded = decoded.replace("'" + root, "'" + prefix + root)
+                decoded = decoded.replace('href="' + root, 'href="' + prefix + root)
+                decoded = decoded.replace('src="' + root, 'src="' + prefix + root)
+                decoded = decoded.replace("url(" + root, "url(" + prefix + root)
+        if is_html:
+            decoded = add_knatum_return_link(decoded)
+            content = decoded.encode("utf-8")
+            navigation_status = "present" if decoded.count('id="knatum-global-nav"') else "missing"
+            if navigation_status == "missing":
+                navigation_status = "injected"
+    except UnicodeDecodeError:
+        pass
+    response_headers = {"X-Knatum-Navigation": navigation_status}
     blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date", "x-frame-options"}
     for key, value in upstream.headers.items():
         if key.lower() not in blocked and key.lower() != "location" and key.lower() != "set-cookie":

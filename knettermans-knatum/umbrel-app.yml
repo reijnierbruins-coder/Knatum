@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.8"
+version: "0.1.9"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and

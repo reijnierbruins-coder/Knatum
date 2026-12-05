@@ -52,7 +52,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.8"
+          assert manifest["version"] == "0.1.9"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -132,6 +132,8 @@ jobs:
           assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_return_link" in main_py and "knatum-global-nav" in main_py
+          assert "X-Knatum-Navigation" in main_py
+          assert "test_root_proxy_serves_visible_navigation_and_all_logo_assets" in Path("knatum-web/tests/test_security.py").read_text()
           assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
           assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
