@@ -9,6 +9,12 @@ if [[ "${STOPPED:-}" != "YES" ]]; then
   exit 1
 fi
 if [[ ! -d "$SOURCE" ]]; then echo "Source data directory not found: $SOURCE" >&2; exit 1; fi
+SOURCE_REAL="$(realpath "$SOURCE")"
+DEST_REAL="$(realpath -m "$DEST")"
+if [[ "$SOURCE_REAL" == "$DEST_REAL" || "$DEST_REAL" == "$SOURCE_REAL/"* ]]; then
+  echo "Source and destination overlap; refusing to copy a directory into itself." >&2
+  exit 1
+fi
 command -v rsync >/dev/null || { echo "rsync is required." >&2; exit 1; }
 mkdir -p "$DEST"
 if find "$DEST" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
