@@ -20,7 +20,7 @@ export default function Dock({className}: {className?: string}) {
 
 	return (
 		<Tabs value={activeTab} className={cn('w-max max-w-[calc(100vw-1rem)]', className)}>
-			<div className='relative flex max-w-[calc(100vw-1rem)] flex-nowrap items-center overflow-x-auto rounded-full bg-dock-gradient py-6 px-1.5 backdrop-blur-2xl ring-white/6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
+			<div className='relative flex max-w-[calc(100vw-1rem)] flex-nowrap items-center overflow-x-auto rounded-full bg-dock-gradient py-6 px-1.5 backdrop-blur-2xl ring-1 ring-white/6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
 				<GradientBorderFromTop />
 				<TabsList className='inline-flex h-auto w-auto shrink-0 items-center justify-center gap-0 bg-transparent p-0'>
 					<DockTrigger value='/' to='/' Icon={HomeIcon} label='Home' active={activeTab === '/'} />

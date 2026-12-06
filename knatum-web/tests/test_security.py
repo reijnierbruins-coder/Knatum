@@ -83,3 +83,82 @@ def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
             asset = client.get(f"/knatum-assets/logos/{logo}")
             assert asset.status_code == 200
             assert len(asset.content) > 100
+
+
+
+def test_wallet_workspace_has_no_overview_page_or_link():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    assert 'id="overview"' not in html
+    assert 'data-tab="overview"' not in html
+    assert 'href="#watch"' in html
+    assert 'href="#signer"' in html
+
+
+def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    requested = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def request(self, method, url, **kwargs):
+            requested.append(url)
+            if url.endswith("/"):
+                body = (
+                    '<!doctype html><html><head><title>DATUM</title></head>'
+                    '<body><a href="/config">Config</a>'
+                    '<script src="/assets/app.js"></script></body></html>'
+                )
+                return httpx.Response(200, headers={"content-type": "text/html"}, content=body,
+                                      request=httpx.Request(method, url))
+            if url.endswith("/assets/app.js"):
+                body = 'fetch("/api/config"); window.location.href="/config";'
+                return httpx.Response(200, headers={"content-type": "application/javascript"},
+                                      content=body, request=httpx.Request(method, url))
+            return httpx.Response(200, headers={"content-type": "text/html"},
+                                  content="<main>DATUM CONFIG PAGE</main>",
+                                  request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        home = client.get("/datum/")
+        assert home.status_code == 200
+        assert 'id="knatum-return-nav"' in home.text
+        assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
+        assert 'href="/datum/config"' in home.text
+        assert 'src="/datum/assets/app.js"' in home.text
+
+        script = client.get("/datum/assets/app.js")
+        assert script.status_code == 200
+        assert 'fetch("/datum/api/config")' in script.text
+        assert 'window.location.href="/datum/config"' in script.text
+
+        config = client.get("/datum/config")
+        assert config.status_code == 200
+        assert "DATUM CONFIG PAGE" in config.text
+        assert requested == [
+            main.DATUM_DASHBOARD_URL + "/",
+            main.DATUM_DASHBOARD_URL + "/assets/app.js",
+            main.DATUM_DASHBOARD_URL + "/config",
+        ]
+
+
+def test_manifest_exposes_generated_datum_admin_credentials():
+    from pathlib import Path
+
+    manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
+    assert 'defaultUsername: "admin"' in manifest
+    assert "deterministicPassword: true" in manifest
