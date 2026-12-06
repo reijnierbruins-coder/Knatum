@@ -27,7 +27,7 @@
     const wrapper = document.createElement("div");
     wrapper.setAttribute("role", "none");
     wrapper.className = "cursor-pointer rounded-full py-4.5 px-3 transition-colors";
-    wrapper.dataset.knatumNativeLink = entry.label.toLowerCase();
+    wrapper.dataset.knatumNativeItem = entry.label.toLowerCase();
 
     const link = document.createElement("a");
     link.href = entry.href;
