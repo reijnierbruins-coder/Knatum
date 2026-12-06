@@ -139,11 +139,6 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
-async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:()*+,;=:@%/?#-]+)'''
-    )
-    return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
-
-
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
