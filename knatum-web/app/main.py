@@ -173,9 +173,9 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
-        if is_html:
-            if prefix == "/datum":
-                decoded = add_knatum_return_link(decoded)
+        if is_html and prefix == "/datum":
+            decoded = add_knatum_return_link(decoded)
+        if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
         pass
