@@ -109,36 +109,17 @@ async def security_headers(request: Request, call_next):
 
 
 
-def add_knatum_return_link(html: str) -> str:
-    """Inject navigation while leaving the original dashboard as the page."""
-    if 'id="knatum-global-nav"' in html:
+def add_knatum_bottom_nav_loader(html: str) -> str:
+    """Load an adapter that extends the existing Knots bottom navigation."""
+    marker = '/knatum-assets/bottom-nav.js'
+    if marker in html:
         return html
-    stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
-    nav = (
-        '<nav id="knatum-global-nav" aria-label="Knatum navigation">'
-        '<a href="/" aria-label="Knettermans Knots"><img src="/knatum-assets/logos/knots.jpg" alt="Knots"><span>Knots</span></a>'
-        '<a href="/datum/" aria-label="Knettermans Datum"><img src="/knatum-assets/logos/datum.jpg" alt="Datum"><span>Datum</span></a>'
-        '<span class="knatum-nav-spacer"></span>'
-        '<a class="knatum-nav-small" href="/wallet#watch" aria-label="Watch-only wallet"><img src="/knatum-assets/logos/watch-only.webp" alt="Watch-only"><span>Wallet</span></a>'
-        '<a class="knatum-nav-small" href="/wallet#signer" aria-label="Offline signer"><img src="/knatum-assets/logos/offline-signer.webp" alt="Signer"><span>Signer</span></a>'
-        '</nav>'
-    )
-    # Insert the stylesheet in the head where possible, with safe fallbacks for
-    # minimal HTML shells that omit explicit head/body tags.
+    script = '<script defer src="' + marker + '"></script>'
     if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
-    elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"(<html\b[^>]*>)", r"\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
-    else:
-        html = stylesheet + html
-
-    body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
-    if body:
-        return html[:body.end()] + nav + html[body.end():]
-    html_tag = re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE)
-    if html_tag:
-        return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
-    return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
+        return re.sub(r"</head\s*>", script + "</head>", html, count=1, flags=re.IGNORECASE)
+    if re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE):
+        return re.sub(r"(<body\b[^>]*>)", script + r"\1", html, count=1, flags=re.IGNORECASE)
+    return script + html
 
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
@@ -175,14 +156,12 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace('src="' + root, 'src="' + prefix + root)
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if is_html:
-            decoded = add_knatum_return_link(decoded)
+            decoded = add_knatum_bottom_nav_loader(decoded)
             content = decoded.encode("utf-8")
-            navigation_status = "present" if decoded.count('id="knatum-global-nav"') else "missing"
-            if navigation_status == "missing":
-                navigation_status = "injected"
+            navigation_status = "loader-injected"
     except UnicodeDecodeError:
         pass
-    response_headers = {"X-Knatum-Navigation": navigation_status}
+    response_headers = {"X-Knatum-Bottom-Navigation": navigation_status}
     blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date", "x-frame-options"}
     for key, value in upstream.headers.items():
         if key.lower() not in blocked and key.lower() != "location" and key.lower() != "set-cookie":
