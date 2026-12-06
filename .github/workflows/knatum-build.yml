@@ -52,7 +52,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.10"
+          assert manifest["version"] == "0.1.11"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -153,6 +153,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Test native Knots dock integration against upstream Radix markup
+        working-directory: knatum-web
+        run: |
+          npm install --no-audit --no-fund
+          npm install --no-save --no-package-lock jsdom@26
+          node --test tests/bottom-nav.test.mjs
       - name: Build browser wallet bundle
         working-directory: knatum-web
         run: |
@@ -213,3 +219,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/bottom-nav.js | grep -q 'data-knatum-native-link'
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null

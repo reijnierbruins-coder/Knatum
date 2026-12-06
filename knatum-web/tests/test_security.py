@@ -99,6 +99,8 @@ def test_root_proxy_loads_bottom_nav_adapter_and_assets(monkeypatch):
         assert "knatum-global-nav" not in response.text
         script = client.get("/knatum-assets/bottom-nav.js")
         assert script.status_code == 200
+        assert "cloneNode" not in script.text
+        assert "data-knatum-native-link" in script.text
         for label in ("Home", "Insights", "Settings", "Datum", "Wallet", "Signer"):
             assert label in script.text
         for logo in ("datum.jpg", "watch-only.webp", "offline-signer.webp"):
