@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app.main import add_knatum_return_link, same_origin
+from app.main import add_knatum_bottom_nav_loader, same_origin
 
 
 def _request(origin: str, host: str = "umbrel.local") -> Request:
@@ -28,25 +28,22 @@ def test_cross_origin_request_rejected():
     assert exc.value.status_code == 403
 
 
-def test_dashboard_proxy_injects_navigation_without_an_iframe():
-    html = "<!doctype html><html><head></head><body class='dashboard'><main>Knots</main></body></html>"
-    result = add_knatum_return_link(html)
-    assert 'id="knatum-global-nav"' in result
-    assert 'href="/datum/"' in result
-    assert 'href="/wallet#watch"' in result
-    assert 'href="/wallet#signer"' in result
-    assert 'href="/knatum-assets/nav.css"' in result
-    assert result.index('id="knatum-global-nav"') < result.index("<main>")
+def test_dashboard_proxy_loads_native_bottom_navigation_adapter():
+    html = "<!doctype html><html><head></head><body><main>Knots</main></body></html>"
+    result = add_knatum_bottom_nav_loader(html)
+    assert 'src="/knatum-assets/bottom-nav.js"' in result
+    assert "knatum-global-nav" not in result
+    assert result.index("bottom-nav.js") < result.index("<body>")
 
 
-def test_dashboard_proxy_does_not_duplicate_navigation():
-    html = '<html><head></head><body><nav id="knatum-global-nav">Links</nav></body></html>'
-    assert add_knatum_return_link(html).count('id="knatum-global-nav"') == 1
+def test_dashboard_proxy_does_not_duplicate_bottom_nav_adapter():
+    html = '<html><head><script defer src="/knatum-assets/bottom-nav.js"></script></head><body>Knots</body></html>'
+    assert add_knatum_bottom_nav_loader(html).count("bottom-nav.js") == 1
 
 
-def test_dashboard_proxy_handles_html_without_body_tag():
-    result = add_knatum_return_link("<main>Dashboard</main>")
-    assert 'id="knatum-global-nav"' in result
+def test_dashboard_proxy_handles_html_without_head_or_body():
+    result = add_knatum_bottom_nav_loader("<main>Dashboard</main>")
+    assert 'src="/knatum-assets/bottom-nav.js"' in result
 
 
 def test_wallet_and_signer_navigation_has_native_fallbacks():
@@ -65,7 +62,7 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
 
 
 
-def test_root_proxy_serves_visible_navigation_and_all_logo_assets(monkeypatch):
+def test_root_proxy_loads_bottom_nav_adapter_and_assets(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -96,17 +93,15 @@ def test_root_proxy_serves_visible_navigation_and_all_logo_assets(monkeypatch):
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
     with TestClient(main.app) as client:
         response = client.get("/")
-
         assert response.status_code == 200
-        assert response.headers["x-knatum-navigation"] == "present"
-        assert response.text.index('id="knatum-global-nav"') < response.text.index("Original Knots dashboard")
-        for href in ("/", "/datum/", "/wallet#watch", "/wallet#signer"):
-            assert f'href="{href}"' in response.text
-        for logo in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
-            assert f'/knatum-assets/logos/{logo}' in response.text
+        assert response.headers["x-knatum-bottom-navigation"] == "loader-injected"
+        assert 'src="/knatum-assets/bottom-nav.js"' in response.text
+        assert "knatum-global-nav" not in response.text
+        script = client.get("/knatum-assets/bottom-nav.js")
+        assert script.status_code == 200
+        for label in ("Home", "Insights", "Settings", "Datum", "Wallet", "Signer"):
+            assert label in script.text
+        for logo in ("datum.jpg", "watch-only.webp", "offline-signer.webp"):
             asset = client.get(f"/knatum-assets/logos/{logo}")
             assert asset.status_code == 200
             assert len(asset.content) > 100
-        css = client.get("/knatum-assets/nav.css")
-        assert css.status_code == 200
-        assert "#knatum-global-nav" in css.text
