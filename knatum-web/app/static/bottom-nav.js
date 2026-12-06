@@ -53,7 +53,7 @@
     image.height = 22;
     image.decoding = "async";
     image.style.objectFit = "contain";
-    if (icon) icon.replaceWith(image);
+    if (icon) { image.className = icon.className || ''; icon.replaceWith(image); }
     else link.insertBefore(image, link.firstChild);
 
     const labelNode = Array.from(link.querySelectorAll("span,small,p")).find(node => ["Home", "Insights", "Settings"].includes(labelOf(node)));
@@ -77,10 +77,12 @@
     const items = controls(root);
     const settings = items.find(item => labelOf(item) === "Settings");
     if (!settings) return false;
+    let after = settings;
     for (const entry of entries) {
       if (root.querySelector('[data-knatum-native-tab="' + entry.label.toLowerCase() + '"]')) continue;
       const item = makeItem(settings, entry);
-      settings.parentElement.insertBefore(item, settings.nextSibling);
+      after.parentElement.insertBefore(item, after.nextSibling);
+      after = item;
     }
     root.dataset.knatumBottomNavigation = "enhanced";
     return true;
