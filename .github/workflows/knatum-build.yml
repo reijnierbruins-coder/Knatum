@@ -296,7 +296,8 @@ jobs:
           docker run -d --name datum-stub --network knatum-ci \
             -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
           mkdir -p "$RUNNER_TEMP/knatum-node-data"
-          docker run -d --name knots --network knatum-ci \
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/knatum-node-data"
+          docker run -d --name knots --network knatum-ci --user 1000:1000 \
             -v "$RUNNER_TEMP/knatum-node-data:/data" \
             -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \
             -e APPS_SUBNET=10.21.0.0/16 \
