@@ -131,9 +131,11 @@ jobs:
           assert '--arg pass "${APP_KNATUM_KNOTS_RPC_PASS}"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/"' in index_html
-          assert 'id="datum-pill"' in index_html and 'id="datum-job"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
-          assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
+          assert 'activateTab("watch")' in app_js
+          assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
+          assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
+          assert "deterministicPassword" in manifest_path.read_text() and 'defaultUsername: "admin"' in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_bottom_nav_loader" not in main_py and "knatum-global-nav" not in main_py
           assert "X-Knatum-Bottom-Navigation" not in main_py
