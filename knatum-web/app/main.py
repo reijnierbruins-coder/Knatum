@@ -115,16 +115,16 @@ def add_knatum_return_link(html: str) -> str:
         return html
     stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
     nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
-    if re.search(r"</head\\s*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"</head\\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
-    elif re.search(r"<html\\b[^>]*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"(<html\\b[^>]*>)", r"\\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
+    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
+    elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
+        html = re.sub(r"(<html\b[^>]*>)", r"\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
     else:
         html = stylesheet + html
-    body = re.search(r"<body\\b[^>]*>", html, flags=re.IGNORECASE)
+    body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
     if body:
         return html[:body.end()] + nav + html[body.end():]
-    html_tag = re.search(r"<html\\b[^>]*>", html, flags=re.IGNORECASE)
+    html_tag = re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE)
     if html_tag:
         return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
     return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
@@ -135,10 +135,9 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     if not prefix:
         return content
     pattern = re.compile(
-        r"(?P<lead>[\\\"'(=])/(?!(?:/|datum(?:/|[\\\"'?#])|knatum-assets(?:/|[\\\"'?#])|wallet(?:/|[\\\"'?#])|knatum-api(?:/|[\\\"'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"
+        r"""(?P<lead>["'(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
-
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:()*+,;=:@%/?#-]+)'''
     )
