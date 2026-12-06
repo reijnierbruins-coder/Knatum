@@ -2,7 +2,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app.main import add_knatum_bottom_nav_loader, same_origin
+from app.main import same_origin
 
 
 def _request(origin: str, host: str = "umbrel.local") -> Request:
@@ -28,24 +28,6 @@ def test_cross_origin_request_rejected():
     assert exc.value.status_code == 403
 
 
-def test_dashboard_proxy_loads_native_bottom_navigation_adapter():
-    html = "<!doctype html><html><head></head><body><main>Knots</main></body></html>"
-    result = add_knatum_bottom_nav_loader(html)
-    assert 'src="/knatum-assets/bottom-nav.js"' in result
-    assert "knatum-global-nav" not in result
-    assert result.index("bottom-nav.js") < result.index("<body>")
-
-
-def test_dashboard_proxy_does_not_duplicate_bottom_nav_adapter():
-    html = '<html><head><script defer src="/knatum-assets/bottom-nav.js"></script></head><body>Knots</body></html>'
-    assert add_knatum_bottom_nav_loader(html).count("bottom-nav.js") == 1
-
-
-def test_dashboard_proxy_handles_html_without_head_or_body():
-    result = add_knatum_bottom_nav_loader("<main>Dashboard</main>")
-    assert 'src="/knatum-assets/bottom-nav.js"' in result
-
-
 def test_wallet_and_signer_navigation_has_native_fallbacks():
     from pathlib import Path
 
@@ -62,7 +44,7 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
 
 
 
-def test_root_proxy_loads_bottom_nav_adapter_and_assets(monkeypatch):
+def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -94,15 +76,9 @@ def test_root_proxy_loads_bottom_nav_adapter_and_assets(monkeypatch):
     with TestClient(main.app) as client:
         response = client.get("/")
         assert response.status_code == 200
-        assert response.headers["x-knatum-bottom-navigation"] == "loader-injected"
-        assert 'src="/knatum-assets/bottom-nav.js"' in response.text
-        assert "knatum-global-nav" not in response.text
-        script = client.get("/knatum-assets/bottom-nav.js")
-        assert script.status_code == 200
-        assert "cloneNode" not in script.text
-        assert "data-knatum-native-link" in script.text
-        for label in ("Home", "Insights", "Settings", "Datum", "Wallet", "Signer"):
-            assert label in script.text
+        assert response.text == upstream_html
+        assert "bottom-nav.js" not in response.text
+        assert "x-knatum-bottom-navigation" not in response.headers
         for logo in ("datum.jpg", "watch-only.webp", "offline-signer.webp"):
             asset = client.get(f"/knatum-assets/logos/{logo}")
             assert asset.status_code == 200
