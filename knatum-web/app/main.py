@@ -135,7 +135,7 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     if not prefix:
         return content
     pattern = re.compile(
-        r"""(?P<lead>["'(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
+        r"""(?P<lead>["'`(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
