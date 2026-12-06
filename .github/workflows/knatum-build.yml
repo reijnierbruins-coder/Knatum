@@ -253,7 +253,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version: "\\([^"]*\\)"/\\1/p' knettermans-knatum/umbrel-app.yml)"
+          version="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
           test -n "$version"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             release_tag="pr-${{ github.event.number }}"
@@ -289,27 +289,27 @@ jobs:
             docker network rm knatum-ci >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run -d --name datum-stub --network knatum-ci \\
+          docker run -d --name datum-stub --network knatum-ci \
             -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
           mkdir -p "$RUNNER_TEMP/knatum-node-data"
-          docker run -d --name knots --network knatum-ci \\
-            -v "$RUNNER_TEMP/knatum-node-data:/data" \\
-            -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \\
-            -e APPS_SUBNET=10.21.0.0/16 \\
-            -e P2P_PORT=18446 -e P2P_WHITEBIND_PORT=18448 -e RPC_PORT=18447 -e TOR_PORT=18445 \\
-            -e ZMQ_RAWBLOCK_PORT=28332 -e ZMQ_RAWTX_PORT=28333 -e ZMQ_HASHBLOCK_PORT=28334 \\
-            -e ZMQ_SEQUENCE_PORT=28335 -e ZMQ_HASHTX_PORT=28336 \\
-            -e TOR_HOST=127.0.0.1 -e TOR_SOCKS_PORT=9050 -e TOR_CONTROL_PORT=9051 -e TOR_CONTROL_PASSWORD=ci-test \\
-            -e I2P_HOST=127.0.0.1 -e I2P_SAM_PORT=7656 \\
-            -e BITCOIND_IP=127.0.0.1 -e RPC_USER=ci-test -e RPC_PASS=ci-test \\
-            -e DEVICE_DOMAIN_NAME=localhost -e P2P_HIDDEN_SERVICE=ci-p2p.onion -e RPC_HIDDEN_SERVICE=ci-rpc.onion \\
+          docker run -d --name knots --network knatum-ci \
+            -v "$RUNNER_TEMP/knatum-node-data:/data" \
+            -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \
+            -e APPS_SUBNET=10.21.0.0/16 \
+            -e P2P_PORT=18446 -e P2P_WHITEBIND_PORT=18448 -e RPC_PORT=18447 -e TOR_PORT=18445 \
+            -e ZMQ_RAWBLOCK_PORT=28332 -e ZMQ_RAWTX_PORT=28333 -e ZMQ_HASHBLOCK_PORT=28334 \
+            -e ZMQ_SEQUENCE_PORT=28335 -e ZMQ_HASHTX_PORT=28336 \
+            -e TOR_HOST=127.0.0.1 -e TOR_SOCKS_PORT=9050 -e TOR_CONTROL_PORT=9051 -e TOR_CONTROL_PASSWORD=ci-test \
+            -e I2P_HOST=127.0.0.1 -e I2P_SAM_PORT=7656 \
+            -e BITCOIND_IP=127.0.0.1 -e RPC_USER=ci-test -e RPC_PASS=ci-test \
+            -e DEVICE_DOMAIN_NAME=localhost -e P2P_HIDDEN_SERVICE=ci-p2p.onion -e RPC_HIDDEN_SERVICE=ci-rpc.onion \
             "$IMAGE"
           docker build -t knatum-web-ci ./knatum-web
-          docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \\
-            -e KNOTS_DASHBOARD_URL=http://knots:3000 \\
-            -e DATUM_DASHBOARD_URL=http://datum-stub \\
-            -e DATUM_API_URL=http://datum-stub/umbrel-api \\
-            -e KNOTS_RPC_URL=http://knots:18447 -e KNOTS_RPC_USER=ci-test -e KNOTS_RPC_PASS=ci-test \\
+          docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
+            -e KNOTS_DASHBOARD_URL=http://knots:3000 \
+            -e DATUM_DASHBOARD_URL=http://datum-stub \
+            -e DATUM_API_URL=http://datum-stub/umbrel-api \
+            -e KNOTS_RPC_URL=http://knots:18447 -e KNOTS_RPC_USER=ci-test -e KNOTS_RPC_PASS=ci-test \
             knatum-web-ci
           ready=0
           for attempt in $(seq 1 60); do
