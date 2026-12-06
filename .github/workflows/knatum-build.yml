@@ -290,11 +290,6 @@ jobs:
           grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
           docker pull "$IMAGE"
           docker network create knatum-ci
-          cleanup() {
-            docker rm -f knatum-web knots datum-stub >/dev/null 2>&1 || true
-            docker network rm knatum-ci >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
           docker run -d --name datum-stub --network knatum-ci \
             -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
           mkdir -p "$RUNNER_TEMP/knatum-node-data"
@@ -335,7 +330,24 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund --prefix knatum-knots playwright@1.52.0
           knatum-knots/node_modules/.bin/playwright install --with-deps chromium
+      - name: Confirm gateway stayed alive for browser test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! docker inspect -f '{{.State.Running}}' knatum-web | grep -qx true; then
+            docker ps -a
+            docker logs knatum-web || true
+            docker logs knots || true
+            exit 1
+          fi
+          curl --retry 10 --retry-connrefused --retry-delay 2 --fail http://127.0.0.1:8080/ >/dev/null
       - name: Test the actual React dock through the Knatum proxy
         env:
           KNATUM_TEST_URL: http://127.0.0.1:8080
         run: node knatum-knots/tests/dock.spec.mjs
+      - name: Clean up Knatum browser test containers
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f knatum-web knots datum-stub >/dev/null 2>&1 || true
+          docker network rm knatum-ci >/dev/null 2>&1 || true
