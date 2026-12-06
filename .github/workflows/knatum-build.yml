@@ -220,7 +220,9 @@ jobs:
       packages: write
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
-    runs-on: ubuntu-latest
+    # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
+    # Pin this browser-test job to the supported Ubuntu 24.04 runner.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Check out the exact pinned BLAKE2b source and apply the React dock
