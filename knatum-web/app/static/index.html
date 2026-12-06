@@ -15,21 +15,12 @@
   </header>
   <main>
     <nav class="tabs" aria-label="Knatum sections">
-      <a class="tab" href="#overview" data-tab="overview">Overview</a>
       <a class="tab" href="#watch" data-tab="watch">Watch-only wallet</a>
       <a class="tab" href="#signer" data-tab="signer">Offline signer handoff</a>
       <a class="tab" href="#security" data-tab="security">Security</a>
     </nav>
 
-<section id="overview" class="panel">
-      <div class="hero"><p class="eyebrow">ONE NODE · ONE GATEWAY · TWO WALLET TOOLS</p><h2>Your Bitcoin workspace.</h2><p>Manage the Knettermans BLAKE2b node, mining gateway and watch-only wallet from one Umbrel app.</p></div>
-      <div class="cards">
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/" data-tab="knots" aria-label="Open Knettermans Knots dashboard"><img class="card-logo" src="/knatum-assets/logos/knots.jpg" alt="Knettermans Knots"></a><span class="pill" id="knots-pill">Checking</span></div><h3>Knettermans Knots</h3><p id="chain-summary">Node status is not available yet.</p><div class="stats"><div><b id="block-height">—</b><small>Block height</small></div><div><b id="peer-count">—</b><small>Peers</small></div><div><b id="mempool-count">—</b><small>Mempool txs</small></div></div><a id="knots-link" class="button" href="/" data-tab="knots">Open Knots dashboard</a></article>
-        <article class="card"><div class="card-head"><a class="brand-shortcut" href="/datum/" data-tab="datum" aria-label="Open Knettermans Datum dashboard"><img class="card-logo" src="/knatum-assets/logos/datum.jpg" alt="Knettermans Datum"></a><span class="pill" id="datum-pill">Checking</span></div><h3>Knettermans Datum</h3><p id="datum-summary">Checking DATUM Gateway connection…</p><div class="stats"><div><b id="datum-connections">—</b><small>Workers</small></div><div><b id="datum-hashrate">—</b><small>Hashrate</small></div><div><b id="datum-reward">—</b><small>Template reward</small></div><div><b id="datum-shares">—</b><small>Shares A/R</small></div></div><div class="detail" id="datum-job">Current block template: checking…</div><div class="detail">Stratum port <strong id="stratum-port">24338</strong></div><a id="datum-link" class="button" href="/datum/" data-tab="datum">Open Datum dashboard</a></article>
-      </div>
-      <div class="note"><strong>Wallet workflow</strong><p>Use the Watch-only tab to scan an account through the installed Knettermans Knots RPC and prepare an unsigned PSBT. Sign it with the Android Knettermans Offline Signer, then import it here for node validation and broadcast.</p></div>
-      <button id="refresh-node" class="secondary">Refresh node status</button>
-    </section>
+
 
     <section id="watch" class="panel">
       <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/watch-only.webp" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to Knatum’s own Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
