@@ -109,19 +109,6 @@ async def security_headers(request: Request, call_next):
 
 
 
-def add_knatum_bottom_nav_loader(html: str) -> str:
-    """Load an adapter that extends the existing Knots bottom navigation."""
-    marker = '/knatum-assets/bottom-nav.js'
-    if marker in html:
-        return html
-    script = '<script defer src="' + marker + '"></script>'
-    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
-        return re.sub(r"</head\s*>", script + "</head>", html, count=1, flags=re.IGNORECASE)
-    if re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE):
-        return re.sub(r"(<body\b[^>]*>)", script + r"\1", html, count=1, flags=re.IGNORECASE)
-    return script + html
-
-
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -140,11 +127,10 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         raise HTTPException(status_code=502, detail="Dashboard service is not available") from None
     content = upstream.content
     content_type = upstream.headers.get("content-type", "").lower()
-    navigation_status = "not-html"
     should_rewrite_text = any(t in content_type for t in ("text/html", "text/css", "javascript", "application/json", "manifest"))
     try:
         decoded = content.decode("utf-8") if should_rewrite_text or request.url.path == "/" else ""
-        # Detect HTML even when the upstream dashboard sends a generic MIME type.
+        # Preserve upstream dashboard HTML; its dock is built into the React app.
         is_html = "text/html" in content_type or (
             request.url.path == "/" and bool(re.match(r"\s*(?:<!doctype\s+html|<html\b)", decoded, re.IGNORECASE))
         )
@@ -156,12 +142,10 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace('src="' + root, 'src="' + prefix + root)
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if is_html:
-            decoded = add_knatum_bottom_nav_loader(decoded)
             content = decoded.encode("utf-8")
-            navigation_status = "loader-injected"
     except UnicodeDecodeError:
         pass
-    response_headers = {"X-Knatum-Bottom-Navigation": navigation_status}
+    response_headers = {}
     blocked = {"content-length", "content-encoding", "transfer-encoding", "connection", "keep-alive", "server", "date", "x-frame-options"}
     for key, value in upstream.headers.items():
         if key.lower() not in blocked and key.lower() != "location" and key.lower() != "set-cookie":

@@ -8,6 +8,7 @@ on:
       - "umbrel-app-store.yml"
       - "knatum-web/**"
       - "knettermans-knatum/**"
+      - "knatum-knots/**"
       - ".github/workflows/knatum-build.yml"
       - "README.md"
       - "knatum/BUILD-STATUS.md"
@@ -18,6 +19,7 @@ on:
       - "umbrel-app-store.yml"
       - "knatum-web/**"
       - "knettermans-knatum/**"
+      - "knatum-knots/**"
       - ".github/workflows/knatum-build.yml"
       - "README.md"
       - "knatum/BUILD-STATUS.md"
@@ -52,7 +54,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.11"
+          assert manifest["version"] == "0.1.12"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -61,7 +63,7 @@ jobs:
           assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
           expected_image = f"ghcr.io/reijnierbruins-coder/knatum:{manifest['version']}"
           assert services["web"]["image"] == expected_image, f"Compose image {services['web']['image']} does not match manifest version {manifest['version']}"
-          assert services["app"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-knots:")
+          assert services['app']['image'] == f"ghcr.io/reijnierbruins-coder/knatum-knots:{manifest['version']}"
           assert services["datum"]["image"].startswith("ghcr.io/reijnierbruins-coder/knettermans-datum:")
           assert not any("profiles" in service for service in services.values()), "Knatum startup must not depend on Compose profiles"
           assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_WEB_IP}"
@@ -131,11 +133,9 @@ jobs:
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert "getDatumStatus" in app_js and 'activateTab("watch")' in app_js
           assert "setDashboardLinks" not in app_js
-          assert "add_knatum_bottom_nav_loader" in main_py and "knatum-global-nav" not in main_py
-          bottom_nav = Path("knatum-web/app/static/bottom-nav.js").read_text()
-          assert all(label in bottom_nav for label in ("Home", "Insights", "Settings", "Datum", "Wallet", "Signer"))
-          assert "X-Knatum-Bottom-Navigation" in main_py
-          assert "test_root_proxy_loads_bottom_nav_adapter_and_assets" in Path("knatum-web/tests/test_security.py").read_text()
+          assert "add_knatum_bottom_nav_loader" not in main_py and "knatum-global-nav" not in main_py
+          assert "X-Knatum-Bottom-Navigation" not in main_py
+          assert "test_root_proxy_does_not_inject_runtime_navigation" in Path("knatum-web/tests/test_security.py").read_text()
           assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
           assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
@@ -150,15 +150,6 @@ jobs:
         env:
           PYTHONPATH: knatum-web
         run: pytest -q knatum-web/tests
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Test native Knots dock integration against upstream Radix markup
-        working-directory: knatum-web
-        run: |
-          npm install --no-audit --no-fund
-          npm install --no-save --no-package-lock jsdom@26
-          node --test tests/bottom-nav.test.mjs
       - name: Build browser wallet bundle
         working-directory: knatum-web
         run: |
@@ -170,7 +161,7 @@ jobs:
       contents: read
       packages: write
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: validate
+    needs: [validate, build-knots]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -219,7 +210,144 @@ jobs:
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
-          curl -fsS http://127.0.0.1:8080/knatum-assets/bottom-nav.js | grep -q 'data-knatum-native-link'
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
+
+  build-knots:
+    permissions:
+      contents: read
+      packages: write
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: validate
+    # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
+    # Pin this browser-test job to the supported Ubuntu 24.04 runner.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the exact pinned BLAKE2b source and apply the React dock
+        shell: bash
+        run: |
+          set -euo pipefail
+          source knatum-knots/UPSTREAM.lock
+          git init upstream
+          git -C upstream remote add origin "$UPSTREAM_REPOSITORY"
+          git -C upstream fetch --depth 1 origin "$UPSTREAM_COMMIT"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          actual_dock_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Dock.tsx)"
+          test "$actual_dock_blob" = "$UPSTREAM_DOCK_BLOB"
+          grep -Fq "FROM $UPSTREAM_NODE_IMAGE AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
+          cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
+          git -C upstream diff --check
+          grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          echo "Pinned upstream source and React dock override verified."
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Select immutable preview or release tag
+        id: tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
+          test -n "$version"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            release_tag="pr-${{ github.event.number }}"
+          elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            release_tag="$version"
+          else
+            release_tag="manual-$GITHUB_RUN_NUMBER"
+          fi
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./upstream
+          file: ./upstream/apps/backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Knatum BLAKE2b Knots dashboard with native Datum, Wallet and Signer dock links
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ steps.tags.outputs.release_tag }}
+      - name: Start the built Knots image behind the actual Knatum proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/knatum-knots-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-knots-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
+          docker pull "$IMAGE"
+          docker network create knatum-ci
+          docker run -d --name datum-stub --network knatum-ci \
+            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
+          mkdir -p "$RUNNER_TEMP/knatum-node-data"
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/knatum-node-data"
+          docker run -d --name knots --network knatum-ci --user 1000:1000 \
+            -v "$RUNNER_TEMP/knatum-node-data:/data" \
+            -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \
+            -e APPS_SUBNET=10.21.0.0/16 \
+            -e P2P_PORT=18446 -e P2P_WHITEBIND_PORT=18448 -e RPC_PORT=18447 -e TOR_PORT=18445 \
+            -e ZMQ_RAWBLOCK_PORT=28332 -e ZMQ_RAWTX_PORT=28333 -e ZMQ_HASHBLOCK_PORT=28334 \
+            -e ZMQ_SEQUENCE_PORT=28335 -e ZMQ_HASHTX_PORT=28336 \
+            -e TOR_HOST=127.0.0.1 -e TOR_SOCKS_PORT=9050 -e TOR_CONTROL_PORT=9051 -e TOR_CONTROL_PASSWORD=ci-test \
+            -e I2P_HOST=127.0.0.1 -e I2P_SAM_PORT=7656 \
+            -e BITCOIND_IP=127.0.0.1 -e RPC_USER=ci-test -e RPC_PASS=ci-test \
+            -e DEVICE_DOMAIN_NAME=localhost -e P2P_HIDDEN_SERVICE=ci-p2p.onion -e RPC_HIDDEN_SERVICE=ci-rpc.onion \
+            "$IMAGE"
+          docker build -t knatum-web-ci ./knatum-web
+          docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
+            -e KNOTS_DASHBOARD_URL=http://knots:3000 \
+            -e DATUM_DASHBOARD_URL=http://datum-stub \
+            -e DATUM_API_URL=http://datum-stub/umbrel-api \
+            -e KNOTS_RPC_URL=http://knots:18447 -e KNOTS_RPC_USER=ci-test -e KNOTS_RPC_PASS=ci-test \
+            knatum-web-ci
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/ >/tmp/knatum-root.html; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != 1 ]]; then
+            docker logs knots
+            docker logs knatum-web
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned browser test runner
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix knatum-knots playwright@1.52.0
+          knatum-knots/node_modules/.bin/playwright install --with-deps chromium
+      - name: Confirm gateway stayed alive for browser test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! docker inspect -f '{{.State.Running}}' knatum-web | grep -qx true; then
+            docker ps -a
+            docker logs knatum-web || true
+            docker logs knots || true
+            exit 1
+          fi
+          curl --retry 10 --retry-connrefused --retry-delay 2 --fail http://127.0.0.1:8080/ >/dev/null
+      - name: Test the actual React dock through the Knatum proxy
+        env:
+          KNATUM_TEST_URL: http://127.0.0.1:8080
+        run: node knatum-knots/tests/dock.spec.mjs
+      - name: Clean up Knatum browser test containers
+        if: always()
+        shell: bash
+        run: |
+          docker rm -f knatum-web knots datum-stub >/dev/null 2>&1 || true
+          docker network rm knatum-ci >/dev/null 2>&1 || true
