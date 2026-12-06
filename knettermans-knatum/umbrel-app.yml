@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.12"
+version: "0.1.13"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -56,8 +56,8 @@ icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-
 gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
-defaultUsername: ""
-defaultPassword: ""
+defaultUsername: "admin"
+deterministicPassword: true
 releaseNotes: >-
   Opens into a custom BLAKE2b Knots image with Datum, watch-only wallet and
   offline signer links built into the actual React bottom dock. The dashboard
