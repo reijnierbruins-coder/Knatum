@@ -161,7 +161,7 @@ jobs:
       contents: read
       packages: write
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: validate
+    needs: [validate, build-knots]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -235,6 +235,7 @@ jobs:
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
           actual_dock_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Dock.tsx)"
           test "$actual_dock_blob" = "$UPSTREAM_DOCK_BLOB"
+          grep -Fq "FROM $UPSTREAM_NODE_IMAGE AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
           git -C upstream diff --check
           grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
