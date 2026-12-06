@@ -52,7 +52,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.10"
+          assert manifest["version"] == "0.1.11"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
@@ -213,3 +213,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/bottom-nav.js | grep -q 'data-knatum-native-link'
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
