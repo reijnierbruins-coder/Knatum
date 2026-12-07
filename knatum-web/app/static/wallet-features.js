@@ -19,7 +19,7 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   const raw=Buffer.from(base64,"base64");if(!raw.length||raw.length>20*1024*1024)throw new Error("PSBT is empty or exceeds 20 MB.");
   const item=new CryptoPSBT(raw);
   if(raw.length<=450){await showStaticQr(item.toUR().toString(),title);return;}
-  stopAnimation();encoder=item.toUREncoder(100,10,0);frameNumber=0;
+  stopAnimation();encoder=item.toUREncoder(100);frameNumber=0;
   $("qr-title").textContent=title;$("qr-modal").classList.remove("hidden");$("qr-next-frame").classList.remove("hidden");$("qr-play-frame").classList.remove("hidden");$("qr-play-frame").textContent="Pause";
   const draw=async()=>{const part=encoder.nextPart();frameNumber++;await QRCode.toCanvas($("qr-canvas"),part,{width:440,margin:2,errorCorrectionLevel:"M"});$("qr-frame-counter").textContent="Animated crypto-psbt QR · frame "+frameNumber+" · keep scanning until the receiving app confirms completion";$("qr-frame-text").textContent=part;};
   await draw();$("qr-next-frame").onclick=()=>draw().catch(e=>toast(e.message));
