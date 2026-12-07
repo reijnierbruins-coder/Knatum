@@ -32,3 +32,5 @@ uvicorn main:app --app-dir app --host 127.0.0.1 --port 8080
 ```
 
 The container build downloads no browser runtime from a CDN. JavaScript dependencies are bundled at image build time.
+
+The Knots and DATUM dashboards' same-origin WebSocket connections are bridged to their respective internal services by the Knatum web proxy.
