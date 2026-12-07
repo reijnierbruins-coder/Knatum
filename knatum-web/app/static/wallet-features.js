@@ -7,7 +7,7 @@ import { CryptoPSBT } from "@keystonehq/bc-ur-registry";
 import { Buffer } from "buffer";
 
 export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt,setSignedPsbt}){
- let generatorWallet=null,receiveIndex=0,reader=null,controls=null,decoder=null,scanTarget=null,animationTimer=null,encoder=null,frameNumber=0;
+ let generatorWallet=null,receiveIndex=0,reader=null,controls=null,decoder=null,scanTarget=null,animationTimer=null,encoder=null,frameNumber=0,receivedUrParts=new Set();
  const $=id=>document.getElementById(id);
  function stopAnimation(){if(animationTimer){clearInterval(animationTimer);animationTimer=null;}encoder=null;}
  function showStaticQr(text,title){
@@ -31,10 +31,13 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   const v=String(text||"").trim();
   if(/^ur:crypto-psbt\//i.test(v)){
    if(scanTarget!=="signed")throw new Error("This is a PSBT QR. Use the signed-PSBT scanner.");
-   if(!decoder)decoder=new URDecoder();decoder.receivePart(v.toLowerCase());
+   if(!decoder)decoder=new URDecoder();
+   const part=v.toLowerCase();
+   if(receivedUrParts.has(part)){$("qr-scanner-status").textContent="Repeated QR frame ignored · unique frames: "+receivedUrParts.size;return;}
+   receivedUrParts.add(part);decoder.receivePart(part);
    if(decoder.isComplete()&&!decoder.isSuccess())throw new Error("Invalid animated PSBT QR: "+String(decoder.resultError?.()||"decode error"));
    $("qr-scanner-status").textContent="Receiving crypto-psbt fragments · "+Math.round((decoder.getProgress?.()||0)*100)+"% complete";
-   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");setSignedPsbt(Buffer.from(CryptoPSBT.fromCBOR(Buffer.from(ur.getPayloadCbor())).getPSBT()).toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
+   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");const psbt=Buffer.from(CryptoPSBT.fromCBOR(Buffer.from(ur.getPayloadCbor())).getPSBT());if(!psbt.length||psbt.length>20*1024*1024)throw new Error("Decoded PSBT is empty or exceeds 20 MB.");setSignedPsbt(psbt.toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
    return;
   }
   if(scanTarget==="signed"){if(v.startsWith("cHNidP")){setSignedPsbt(v);stopScanner();toast("PSBT QR received. Review it before validation.");return;}throw new Error("This QR does not contain a PSBT.");}
@@ -44,14 +47,14 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   if(scanTarget==="fingerprint"){if(!/^[0-9a-f]{8}$/i.test(v))throw new Error("Fingerprint QR must contain exactly 8 hexadecimal characters.");$("fingerprint").value=v.toLowerCase();stopScanner();toast("Master fingerprint scanned.");return;}
  }
  async function startScanner(target){
-  scanTarget=target;decoder=new URDecoder();$("qr-scanner-status").textContent="Allow camera access to scan a QR code.";$("qr-scanner-modal").classList.remove("hidden");
+  scanTarget=target;decoder=new URDecoder();receivedUrParts=new Set();$("qr-scanner-status").textContent="Allow camera access to scan a QR code.";$("qr-scanner-modal").classList.remove("hidden");
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){$("qr-scanner-status").textContent="Camera scanning requires HTTPS and browser camera permission. You can scan an image file below.";return;}
   try{reader=new BrowserMultiFormatReader();controls=await reader.decodeFromVideoDevice(undefined,$("qr-video"),result=>{if(result){try{scanned(result.getText());}catch(e){$("qr-scanner-status").textContent=e.message;}}});$("qr-scanner-status").textContent="Camera active. Point it at a QR code.";}
   catch(e){$("qr-scanner-status").textContent="Could not start camera: "+e.message;}
  }
  async function scanImage(file){
   if(!file)return;
-  try{if(!reader)reader=new BrowserMultiFormatReader();const url=URL.createObjectURL(file);try{const result=await reader.decodeFromImageUrl(url);scanned(result.getText());}finally{URL.revokeObjectURL(url);}}
+  try{if(!reader)reader=new BrowserMultiFormatReader();const url=URL.createObjectURL(file);try{const result=await reader.decodeFromImageUrl(url);scanned(result.getText());}finally{URL.revokeObjectURL(url);$("qr-image-file").value="";}}
   catch(e){$("qr-scanner-status").textContent="Could not read QR image: "+e.message;}
  }
  function generatorAddress(i){const account=bip32.fromBase58(generatorWallet.xpub,network),child=account.derive(0).derive(i);return bitcoin.payments.p2wpkh({pubkey:child.publicKey,network}).address;}
