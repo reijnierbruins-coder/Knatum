@@ -116,12 +116,14 @@ JSON
     fi
   done
 
+  # Umbrel's generated APP_PASSWORD is the advertised DATUM admin password. Keep them
+  # synchronized on every start so a previously saved config cannot lock out the user.
   jq --arg user "${APP_KNATUM_KNOTS_RPC_USER}" \
      --arg pass "${APP_KNATUM_KNOTS_RPC_PASS}" \
      --arg url "${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}" \
      --arg admin "${APP_PASSWORD:-umbrel}" \
      --arg api_port "${APP_KNATUM_DATUM_API_PORT:-7153}" \
-     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | .api.listen_port=($api_port|tonumber) | if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' \
+     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | .api.listen_port=($api_port|tonumber) | .api.admin_password=$admin' \
      "${DATUM_CONFIG}" > "${DATUM_CONFIG}.tmp"
   mv "${DATUM_CONFIG}.tmp" "${DATUM_CONFIG}"
   chmod 600 "${DATUM_CONFIG}"

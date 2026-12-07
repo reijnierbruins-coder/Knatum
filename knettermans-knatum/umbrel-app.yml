@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.13"
+version: "0.1.14"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,10 +59,8 @@ gallery:
 defaultUsername: "admin"
 deterministicPassword: true
 releaseNotes: >-
-  Opens into a custom BLAKE2b Knots image with Datum, watch-only wallet and
-  offline signer links built into the actual React bottom dock. The dashboard
-  source is pinned to a reproducible upstream commit; the app's own isolated
-  Knots data and RPC configuration are preserved.
+  Synchronizes the DATUM admin password with the generated Umbrel app password
+  on every startup, so the credentials shown by Umbrel always work for DATUM.
 
 backupIgnore:
   - data/knots/blocks
