@@ -52,7 +52,23 @@ try {
   if (combinedQr.type !== 'knettermans-watch-only' || combinedQr.version !== 1 || combinedQr.derivation !== "m/84'/0'/0'") throw new Error('Combined wallet QR format is incompatible')
   if ('mnemonic' in combinedQr || 'passphrase' in combinedQr || 'xprv' in combinedQr) throw new Error('Private wallet data leaked into the public QR')
   await page.getByRole('button', {name: 'Close'}).click()
-  await page.evaluate(async () => { await window.KnatumQr.showPsbtQr(btoa('x'.repeat(500)), 'Test PSBT QR') })
+  await page.evaluate(async () => {
+    // A structurally valid PSBT with a 400-byte proprietary global value.
+    // It is deliberately >450 bytes so this exercises the animated UR path.
+    const tx = [
+      2, 0, 0, 0, 1, ...Array(32).fill(0), 0, 0, 0, 0, 0,
+      255, 255, 255, 255, 1, ...Array(8).fill(0), 0, 0, 0, 0, 0
+    ]
+    const raw = new Uint8Array([
+      0x70, 0x73, 0x62, 0x74, 0xff,
+      1, 0, tx.length, ...tx,
+      7, 0xfc, 4, 0x74, 0x65, 0x73, 0x74, 1,
+      0xfd, 0x90, 0x01, ...Array(400).fill(0x42),
+      0, 0, 0
+    ])
+    const binary = Array.from(raw, byte => String.fromCharCode(byte)).join('')
+    await window.KnatumQr.showPsbtQr(btoa(binary), 'Test PSBT QR')
+  })
   await page.locator('#qr-modal:not(.hidden)').waitFor({state: 'visible'})
   if (!(await page.locator('#qr-frame-text').textContent()).startsWith('ur:crypto-psbt/')) throw new Error('Animated PSBT QR is not in the Android-compatible UR format')
   await page.getByRole('button', {name: 'Close'}).click()
