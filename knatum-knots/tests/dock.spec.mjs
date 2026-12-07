@@ -4,6 +4,8 @@ const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
   const page = await browser.newPage()
   const browserErrors = []
+  page.on('response', response => { if (response.status() >= 400) browserErrors.push('HTTP ' + response.status() + ' ' + response.url()) })
+  page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
   page.on('pageerror', error => browserErrors.push(error.stack || error.message))
   page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()) })
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded', timeout: 60000})
