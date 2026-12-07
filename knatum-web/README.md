@@ -1,16 +1,26 @@
 # Knatum web workspace
 
-The web container is a watch-only wallet and an offline-signing handoff, not a browser seed wallet.
+The Knatum workspace combines an online Wallet Generator, a Knots-RPC-only watch-only wallet, and an offline-signing handoff.
 
-## Wallet behavior
+## Wallet Generator
 
-- BIP84 account xpub only; no mnemonic, passphrase or private key is accepted.
-- Receive and change address derivation through BIP32.
-- Knots RPC descriptor scanningN-RPC scan for history and UTXOs, using the existing 75-address gap limit.
-- Knots RPC descriptor scanningnations are restricted to private/LAN and Tailscale address ranges; TLS is certificate-verified.
-- PSBT construction validates each previous transaction/output, excludes immature coinbase outputs, sets RBF sequence, adds BIP32 derivation metadata and sets SIGHASH 0x21 on each input.
-- The Android Knettermans Offline Signer signs the exported PSBT offline.
-- Imported signatures are checked for the wallet fingerprint, BIP84 path, derived public key, spent script and SIGHASH 0x21. Knots then finalizes the PSBT and runs testmempoolaccept before the explicit broadcast action.
+- Generates a 21-word English BIP39 recovery phrase from 224 bits of browser-generated cryptographic entropy.
+- Validates entered phrases and their checksum; supports an optional BIP39 passphrase and prefix-based English word suggestions.
+- Derives the master fingerprint, BIP84 account xpub at `m/84'/0'/0'`, and native SegWit receive addresses at `m/84'/0'/0'/0/index`.
+- Provides copy actions and QR codes for the first/current receive address, account xpub, master fingerprint, and the combined `knettermans-watch-only` public-wallet import format.
+- Recovery phrases and passphrases remain in browser memory and are never sent to the Knatum server or included in QR codes.
+
+**Security warning:** This generator runs in an online browser. Generating wallets offline on an air-gapped device is strongly advised. A compromised computer, browser, extension or website could expose recovery material. Use at your own risk; this software has not been independently audited.
+
+## Watch-only wallet and QR transport
+
+- BIP84 account xpub only; no mnemonic, passphrase or private key is accepted by the watch-only wallet.
+- Receive/change address derivation and Knots RPC descriptor scanning for the current UTXO set.
+- Knatum connects automatically to its own Knots RPC using the configured internal URL and node cookie. No Electrum service or manual RPC QR setup is required.
+- Static address and public-wallet QR codes, recipient/xpub/fingerprint QR scanning, and camera/image QR import.
+- PSBT QR exchange uses the Android apps' `ur:crypto-psbt` registry format: one static QR for PSBTs up to 450 bytes and animated fountain fragments with 100-byte fragment length for larger PSBTs. This matches the Knettermans Android Watch-only Wallet and Signer transport.
+- The Android Knettermans XBT Signer signs the exported PSBT offline. Imported signatures are checked before Knots finalizes the PSBT and runs `testmempoolaccept`; broadcast remains an explicit user action.
+- Webcam scanning requires a secure browser context (HTTPS) and camera permission. Image-file QR scanning remains available as a fallback.
 
 ## Build locally
 
@@ -22,8 +32,3 @@ uvicorn main:app --app-dir app --host 127.0.0.1 --port 8080
 ```
 
 The container build downloads no browser runtime from a CDN. JavaScript dependencies are bundled at image build time.
-
-
-## Watch-only wallet data source
-
-The watch-only wallet derives BIP84 receive/change addresses in the browser and asks the installed Knettermans Knots RPC to scan the current UTXO set with ranged descriptors. It uses the node's RPC cookie when available and falls back to the existing app's saved RPC username/password. No Electrum service is required. Because the standard UTXO scan does not enumerate spent-address history, complete historical transaction lists are not shown; current unspent outputs, confirmations and coinbase maturity are available for PSBT construction.

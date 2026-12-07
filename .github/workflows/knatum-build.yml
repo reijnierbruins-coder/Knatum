@@ -54,12 +54,12 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.14"
+          assert manifest["version"] == "0.1.15"
           assert manifest["defaultUsername"] == "admin"
           assert manifest["deterministicPassword"] is True
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
-          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
+          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp", "wallet-generator.webp"):
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
@@ -130,8 +130,8 @@ jobs:
           assert '--arg user "${APP_KNATUM_KNOTS_RPC_USER}"' in prestart
           assert '--arg pass "${APP_KNATUM_KNOTS_RPC_PASS}"' in prestart
           assert '--arg admin "${APP_PASSWORD:-umbrel}"' in prestart
-          assert '| .api.admin_password=$admin' in prestart
-          assert 'if .api.admin_password == "umbrel"' not in prestart
+          assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
+          assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
@@ -217,9 +217,11 @@ jobs:
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/knots.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/wallet-generator.webp >/dev/null
 
   build-knots:
     permissions:
@@ -232,7 +234,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out the exact pinned BLAKE2b source and apply the React dock
+      - name: Check out the exact pinned BLAKE2b source and apply Knatum header and dock overrides
         shell: bash
         run: |
           set -euo pipefail
@@ -243,14 +245,20 @@ jobs:
           git -C upstream checkout --detach FETCH_HEAD
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
           actual_dock_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Dock.tsx)"
+          actual_header_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Header.tsx)"
           test "$actual_dock_blob" = "$UPSTREAM_DOCK_BLOB"
+          test "$actual_header_blob" = "$UPSTREAM_HEADER_BLOB"
           grep -Fq "FROM $UPSTREAM_NODE_IMAGE AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
+          cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           git -C upstream diff --check
           grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
-          echo "Pinned upstream source and React dock override verified."
+          grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "Knatum Bitcoin Node" upstream/apps/ui/src/components/Layout/Header.tsx
+          grep -Fq "useBitcoindVersion" upstream/apps/ui/src/components/Layout/Header.tsx
+          echo "Pinned upstream source, branded node header and React dock override verified."
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -283,7 +291,7 @@ jobs:
           sbom: true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=Knatum BLAKE2b Knots dashboard with native Datum, Wallet and Signer dock links
+            org.opencontainers.image.description=Knatum BLAKE2b node with Knettermans branding, Datum, Wallet Generator, Watch-only and Signer dock links
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ steps.tags.outputs.release_tag }}

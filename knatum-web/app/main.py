@@ -100,21 +100,25 @@ async def security_headers(request: Request, call_next):
     if not request.url.path.startswith("/wallet"):
         return response
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
         "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
 
 
 
-def add_knatum_return_link(html: str) -> str:
-    """Add a small, top-level return link without changing DATUM's own UI."""
+def add_knatum_return_link(html: str, request_login: bool = False) -> str:
+    """Add Knatum navigation and trigger DATUM's own Digest login on first open."""
     if 'id="knatum-return-nav"' in html:
         return html
     stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
     nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
+    if request_login:
+        # /clients is protected by DATUM's native HTTP Digest authentication.
+        # Loading it in a hidden frame triggers the browser's normal credential prompt.
+        nav += '<iframe id="knatum-datum-auth-challenge" title="DATUM admin authentication" src="/datum/clients" aria-hidden="true" tabindex="-1" style="display:none!important;width:0;height:0;border:0"></iframe>'
     if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
         html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
     elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
@@ -174,7 +178,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
         if is_html and prefix == "/datum":
-            decoded = add_knatum_return_link(decoded)
+            decoded = add_knatum_return_link(decoded, request_login=not path.strip("/"))
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:

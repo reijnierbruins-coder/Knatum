@@ -5,14 +5,14 @@ try {
   const page = await browser.newPage()
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded', timeout: 60000})
   const checkDockLinks = async () => {
-    for (const [href, label] of [['/datum/', 'Datum'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
+    for (const [href, label] of [['/datum/', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
       const link = page.locator('a[href="' + href + '"]')
       await link.waitFor({state: 'visible', timeout: 30000})
       if ((await link.getAttribute('aria-label')) !== label) throw new Error('Wrong accessible label for ' + href)
     }
   }
   await checkDockLinks()
-  for (const href of ['/knatum-assets/logos/datum.jpg', '/knatum-assets/logos/watch-only.webp', '/knatum-assets/logos/offline-signer.webp']) {
+  for (const href of ['/knatum-assets/logos/datum.jpg', '/knatum-assets/logos/watch-only.webp', '/knatum-assets/logos/offline-signer.webp', '/knatum-assets/logos/wallet-generator.webp']) {
     const response = await page.request.get(new URL(href, baseUrl).toString())
     if (!response.ok()) throw new Error('Dock logo failed to load: ' + href)
   }
@@ -27,11 +27,31 @@ try {
   await page.waitForURL(url => url.pathname === '/datum/')
   await page.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
+  await page.getByRole('link', {name: 'Wallet Generator'}).click()
+  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
+  await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
+  await page.getByText('air-gapped device', {exact: false}).waitFor({state: 'visible'})
+  await page.getByRole('button', {name: 'Generate 21-word wallet'}).click()
+  await page.locator('#gen-results:not(.hidden)').waitFor({state: 'visible'})
+  const phrase = await page.locator('#gen-mnemonic').inputValue()
+  if (phrase.trim().split(/\s+/).length !== 21) throw new Error('Wallet Generator did not create a 21-word BIP39 phrase')
+  if (!(await page.locator('#gen-xpub').textContent()).startsWith('xpub')) throw new Error('Wallet Generator did not derive an account xpub')
+  await page.getByRole('button', {name: 'Combined xpub + fingerprint QR for Watch-only Wallet'}).click()
+  await page.locator('#qr-modal:not(.hidden)').waitFor({state: 'visible'})
+  const combinedQr = JSON.parse(await page.locator('#qr-frame-text').textContent())
+  if (combinedQr.type !== 'knettermans-watch-only' || combinedQr.version !== 1 || combinedQr.derivation !== "m/84'/0'/0'") throw new Error('Combined wallet QR format is incompatible')
+  if ('mnemonic' in combinedQr || 'passphrase' in combinedQr || 'xprv' in combinedQr) throw new Error('Private wallet data leaked into the public QR')
+  await page.getByRole('button', {name: 'Close'}).click()
+  await page.evaluate(async () => { await window.KnatumQr.showPsbtQr(btoa('x'.repeat(500)), 'Test PSBT QR') })
+  await page.locator('#qr-modal:not(.hidden)').waitFor({state: 'visible'})
+  if (!(await page.locator('#qr-frame-text').textContent()).startsWith('UR:CRYPTO-PSBT/')) throw new Error('Animated PSBT QR is not in the Android-compatible UR format')
+  await page.getByRole('button', {name: 'Close'}).click()
+  await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#watch')
   await page.getByText('Knatum', {exact: false}).first().waitFor({state: 'visible'})
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Signer'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#signer')
-  console.log('PASS: React dock, original Radix tabs, all three routes, and all three logos')
+  console.log('PASS: React dock, original Radix tabs, wallet routes, and all dock logos')
 } finally { await browser.close() }
