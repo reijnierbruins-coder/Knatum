@@ -3,6 +3,9 @@ const baseUrl = process.env.KNATUM_TEST_URL || 'http://127.0.0.1:8080'
 const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
   const page = await browser.newPage()
+  const browserErrors = []
+  page.on('pageerror', error => browserErrors.push(error.stack || error.message))
+  page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()) })
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded', timeout: 60000})
   const checkDockLinks = async () => {
     for (const [href, label] of [['/datum/', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
@@ -32,7 +35,12 @@ try {
   await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
   await page.getByText('air-gapped device', {exact: false}).waitFor({state: 'visible'})
   await page.getByRole('button', {name: 'Generate 21-word wallet'}).click()
-  await page.locator('#gen-results:not(.hidden)').waitFor({state: 'visible'})
+  try {
+    await page.locator('#gen-results:not(.hidden)').waitFor({state: 'visible', timeout: 10000})
+  } catch (error) {
+    const status = await page.locator('#gen-status').textContent().catch(() => '<missing status element>')
+    throw new Error('Wallet Generator did not reveal results. Status: ' + status + '\\nBrowser errors: ' + browserErrors.join('\\n') + '\\nOriginal error: ' + error.message)
+  }
   const phrase = await page.locator('#gen-mnemonic').inputValue()
   if (phrase.trim().split(/\s+/).length !== 21) throw new Error('Wallet Generator did not create a 21-word BIP39 phrase')
   if (!(await page.locator('#gen-xpub').textContent()).startsWith('xpub')) throw new Error('Wallet Generator did not derive an account xpub')
