@@ -162,3 +162,8 @@ def test_manifest_exposes_generated_datum_admin_credentials():
     manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
     assert 'defaultUsername: "admin"' in manifest
     assert "deterministicPassword: true" in manifest
+
+    hook = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "hooks" / "pre-start").read_text()
+    assert '--arg admin "${APP_PASSWORD:-umbrel}"' in hook
+    assert "| .api.admin_password=$admin" in hook
+    assert 'if .api.admin_password == "umbrel"' not in hook
