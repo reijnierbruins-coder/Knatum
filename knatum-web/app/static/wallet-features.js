@@ -18,10 +18,10 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
  async function showPsbtQr(base64,title){
   const raw=Buffer.from(base64,"base64");if(!raw.length||raw.length>20*1024*1024)throw new Error("PSBT is empty or exceeds 20 MB.");
   const item=new CryptoPSBT(raw);
-  if(raw.length<=450){await showStaticQr(item.toUR().toString().toUpperCase(),title);return;}
+  if(raw.length<=450){await showStaticQr(item.toUR().toString(),title);return;}
   stopAnimation();encoder=item.toUREncoder(100,10,0);frameNumber=0;
   $("qr-title").textContent=title;$("qr-modal").classList.remove("hidden");$("qr-next-frame").classList.remove("hidden");$("qr-play-frame").classList.remove("hidden");$("qr-play-frame").textContent="Pause";
-  const draw=async()=>{const part=encoder.nextPart().toUpperCase();frameNumber++;await QRCode.toCanvas($("qr-canvas"),part,{width:440,margin:2,errorCorrectionLevel:"M"});$("qr-frame-counter").textContent="Animated crypto-psbt QR · frame "+frameNumber+" · keep scanning until the receiving app confirms completion";$("qr-frame-text").textContent=part;};
+  const draw=async()=>{const part=encoder.nextPart();frameNumber++;await QRCode.toCanvas($("qr-canvas"),part,{width:440,margin:2,errorCorrectionLevel:"M"});$("qr-frame-counter").textContent="Animated crypto-psbt QR · frame "+frameNumber+" · keep scanning until the receiving app confirms completion";$("qr-frame-text").textContent=part;};
   await draw();$("qr-next-frame").onclick=()=>draw().catch(e=>toast(e.message));
   $("qr-play-frame").onclick=()=>{if(animationTimer){clearInterval(animationTimer);animationTimer=null;$("qr-play-frame").textContent="Play";}else{animationTimer=setInterval(()=>draw().catch(e=>{stopAnimation();toast(e.message);}),300);$("qr-play-frame").textContent="Pause";}};
  }
@@ -31,10 +31,10 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   const v=String(text||"").trim();
   if(/^ur:crypto-psbt\//i.test(v)){
    if(scanTarget!=="signed")throw new Error("This is a PSBT QR. Use the signed-PSBT scanner.");
-   if(!decoder)decoder=new URDecoder();decoder.receivePart(v);
+   if(!decoder)decoder=new URDecoder();decoder.receivePart(v.toLowerCase());
    if(decoder.isComplete()&&!decoder.isSuccess())throw new Error("Invalid animated PSBT QR: "+String(decoder.resultError?.()||"decode error"));
    $("qr-scanner-status").textContent="Receiving crypto-psbt fragments · "+Math.round((decoder.getProgress?.()||0)*100)+"% complete";
-   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");setSignedPsbt(Buffer.from(CryptoPSBT.fromCBOR(ur.cbor).getPSBT()).toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
+   if(decoder.isSuccess()){const ur=decoder.resultUR();if(ur.type!=="crypto-psbt")throw new Error("Expected crypto-psbt QR.");setSignedPsbt(Buffer.from(CryptoPSBT.fromCBOR(Buffer.from(ur.getPayloadCbor())).getPSBT()).toString("base64"));stopScanner();toast("Signed PSBT received. Review it before validation.");}
    return;
   }
   if(scanTarget==="signed"){if(v.startsWith("cHNidP")){setSignedPsbt(v);stopScanner();toast("PSBT QR received. Review it before validation.");return;}throw new Error("This QR does not contain a PSBT.");}
@@ -74,7 +74,7 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   $("generate-wallet").addEventListener("click",()=>{try{const entropy=crypto.getRandomValues(new Uint8Array(28));const phrase=bip39.entropyToMnemonic(Buffer.from(entropy).toString("hex"),words);entropy.fill(0);$("gen-mnemonic").value=phrase;deriveGenerator();}catch(e){$("gen-status").textContent=e.message;}});
   $("derive-wallet").addEventListener("click",()=>{try{deriveGenerator();}catch(e){$("gen-status").textContent=e.message;}});
   $("clear-generator").addEventListener("click",()=>{$("gen-mnemonic").value="";$("gen-passphrase").value="";generatorWallet=null;receiveIndex=0;$("gen-results").classList.add("hidden");$("gen-suggestions").innerHTML="";$("gen-status").textContent="Wallet data cleared from the page.";});
-  $("gen-next-address-button").addEventListener("click",()=>{if(generatorWallet){receiveIndex++;renderGenerator();}});
+  $("gen-next-address-button").addEventListener("click",()=>{if(generatorWallet){receiveIndex++;renderGenerator();showStaticQr(generatorAddress(receiveIndex),"Receive address #"+receiveIndex).catch(e=>toast(e.message));}});
   $("gen-copy-phrase").addEventListener("click",()=>copy($("gen-mnemonic").value.trim(),"Recovery phrase",true));
   $("gen-copy-first-address").addEventListener("click",()=>copy(generatorWallet?.first,"First receiving address"));
   $("gen-copy-address").addEventListener("click",()=>copy(generatorWallet?generatorAddress(receiveIndex):"","Receiving address"));
@@ -85,7 +85,8 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   $("gen-qr-xpub").addEventListener("click",()=>generatorWallet&&showStaticQr(generatorWallet.xpub,"Account xpub QR").catch(e=>toast(e.message)));
   $("gen-qr-fingerprint").addEventListener("click",()=>generatorWallet&&showStaticQr(generatorWallet.fingerprint,"Master fingerprint QR").catch(e=>toast(e.message)));
   $("gen-qr-combined").addEventListener("click",()=>{if(!generatorWallet)return;const data={type:"knettermans-watch-only",version:1,xpub:generatorWallet.xpub,fingerprint:generatorWallet.fingerprint,derivation:"m/84'/0'/0'"};showStaticQr(JSON.stringify(data),"Watch-only wallet import QR").catch(e=>toast(e.message));});
-  $("gen-theme-toggle").addEventListener("click",()=>$("generator-card").classList.toggle("generator-light"));
+  try{if(localStorage.getItem("knatum-wallet-generator-theme")==="light")$("generator-card").classList.add("generator-light");}catch{}
+  $("gen-theme-toggle").addEventListener("click",()=>{const light=$("generator-card").classList.toggle("generator-light");try{localStorage.setItem("knatum-wallet-generator-theme",light?"light":"dark");}catch{}});
   $("gen-mnemonic").addEventListener("input",()=>{const value=$("gen-mnemonic").value,word=value.split(/\s+/).pop().toLowerCase(),box=$("gen-suggestions");box.innerHTML="";if(word.length<2)return;words.filter(w=>w.startsWith(word)).slice(0,8).forEach(w=>{const b=document.createElement("button");b.type="button";b.className="suggestion";b.textContent=w;b.addEventListener("click",()=>{$("gen-mnemonic").value=value.slice(0,value.length-word.length)+w+" ";box.innerHTML="";$("gen-mnemonic").focus();});box.appendChild(b);});});
   window.addEventListener("pagehide",()=>{$("gen-mnemonic").value="";$("gen-passphrase").value="";generatorWallet=null;});
  }

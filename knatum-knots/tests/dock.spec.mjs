@@ -44,7 +44,7 @@ try {
   await page.getByRole('button', {name: 'Close'}).click()
   await page.evaluate(async () => { await window.KnatumQr.showPsbtQr(btoa('x'.repeat(500)), 'Test PSBT QR') })
   await page.locator('#qr-modal:not(.hidden)').waitFor({state: 'visible'})
-  if (!(await page.locator('#qr-frame-text').textContent()).startsWith('UR:CRYPTO-PSBT/')) throw new Error('Animated PSBT QR is not in the Android-compatible UR format')
+  if (!(await page.locator('#qr-frame-text').textContent()).startsWith('ur:crypto-psbt/')) throw new Error('Animated PSBT QR is not in the Android-compatible UR format')
   await page.getByRole('button', {name: 'Close'}).click()
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet'}).click()
