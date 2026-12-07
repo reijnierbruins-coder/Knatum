@@ -54,12 +54,12 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.14"
+          assert manifest["version"] == "0.1.15"
           assert manifest["defaultUsername"] == "admin"
           assert manifest["deterministicPassword"] is True
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
-          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp"):
+          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp", "wallet-generator.webp"):
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
@@ -130,8 +130,8 @@ jobs:
           assert '--arg user "${APP_KNATUM_KNOTS_RPC_USER}"' in prestart
           assert '--arg pass "${APP_KNATUM_KNOTS_RPC_PASS}"' in prestart
           assert '--arg admin "${APP_PASSWORD:-umbrel}"' in prestart
-          assert '| .api.admin_password=$admin' in prestart
-          assert 'if .api.admin_password == "umbrel"' not in prestart
+          assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
+          assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
           assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
@@ -217,9 +217,11 @@ jobs:
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
           curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/knots.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/wallet-generator.webp >/dev/null
 
   build-knots:
     permissions:
@@ -232,7 +234,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out the exact pinned BLAKE2b source and apply the React dock
+      - name: Check out the exact pinned BLAKE2b source and apply Knatum header and dock overrides
         shell: bash
         run: |
           set -euo pipefail
@@ -243,14 +245,20 @@ jobs:
           git -C upstream checkout --detach FETCH_HEAD
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
           actual_dock_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Dock.tsx)"
+          actual_header_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Header.tsx)"
           test "$actual_dock_blob" = "$UPSTREAM_DOCK_BLOB"
+          test "$actual_header_blob" = "$UPSTREAM_HEADER_BLOB"
           grep -Fq "FROM $UPSTREAM_NODE_IMAGE AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
+          cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           git -C upstream diff --check
           grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
-          echo "Pinned upstream source and React dock override verified."
+          grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "Knatum Bitcoin Node" upstream/apps/ui/src/components/Layout/Header.tsx
+          grep -Fq "useBitcoindVersion" upstream/apps/ui/src/components/Layout/Header.tsx
+          echo "Pinned upstream source, branded node header and React dock override verified."
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -283,7 +291,7 @@ jobs:
           sbom: true
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=Knatum BLAKE2b Knots dashboard with native Datum, Wallet and Signer dock links
+            org.opencontainers.image.description=Knatum BLAKE2b node with Knettermans branding, Datum, Wallet Generator, Watch-only and Signer dock links
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ steps.tags.outputs.release_tag }}
@@ -296,23 +304,90 @@ jobs:
           grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-knots-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
           docker pull "$IMAGE"
-          docker network create knatum-ci
-          docker run -d --name datum-stub --network knatum-ci \
-            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
+          # Select a free /24 and configure it explicitly: Docker only permits
+          # --ip when the network has a user-configured subnet. Check both Docker
+          # networks and host routes so this does not repeat the old subnet clash.
+          APPS_SUBNET="$(python - <<'PY'
+          import ipaddress, json, subprocess
+          ids = subprocess.check_output(["docker", "network", "ls", "-q"], text=True).split()
+          networks = subprocess.check_output(["docker", "network", "inspect", *ids], text=True) if ids else "[]"
+          used = []
+          for item in json.loads(networks):
+              for config in (item.get("IPAM") or {}).get("Config") or []:
+                  if config.get("Subnet"):
+                      used.append(ipaddress.ip_network(config["Subnet"], strict=False))
+          routes = subprocess.check_output(["ip", "-4", "route", "show"], text=True)
+          for line in routes.splitlines():
+              token = line.split()[0]
+              if token == "default":
+                  continue
+              try:
+                  used.append(ipaddress.ip_network(token, strict=False))
+              except ValueError:
+                  pass
+          pools = (ipaddress.ip_network("172.30.0.0/16"), ipaddress.ip_network("172.31.0.0/16"))
+          for pool in pools:
+              for candidate in pool.subnets(new_prefix=24):
+                  if not any(candidate.overlaps(existing) for existing in used):
+                      print(candidate)
+                      raise SystemExit(0)
+          raise SystemExit("No unused /24 subnet available for Knatum CI")
+          PY
+          )"
+          NETWORK_GATEWAY="$(python - "$APPS_SUBNET" <<'PY'
+          import ipaddress, sys
+          network = ipaddress.ip_network(sys.argv[1])
+          gateway = network.network_address + 1
+          if gateway not in network or gateway == network.broadcast_address:
+              raise SystemExit(f"No safe gateway address in {network}")
+          print(gateway)
+          PY
+          )"
+          docker network create --driver bridge --subnet "$APPS_SUBNET" --gateway "$NETWORK_GATEWAY" knatum-ci
+          KNOTS_IP="$(python - "$APPS_SUBNET" "$NETWORK_GATEWAY" <<'PY'
+          import ipaddress, sys
+          network = ipaddress.ip_network(sys.argv[1])
+          gateway = ipaddress.ip_address(sys.argv[2])
+          candidate = gateway + 10
+          if candidate not in network or candidate == network.broadcast_address:
+              raise SystemExit(f"No safe Knots address in {network}")
+          print(candidate)
+          PY
+          )"
           mkdir -p "$RUNNER_TEMP/knatum-node-data"
           sudo chown -R 1000:1000 "$RUNNER_TEMP/knatum-node-data"
-          docker run -d --name knots --network knatum-ci --user 1000:1000 \
+          # Start Knots first so its reserved address cannot be allocated to another test container.
+          docker run -d --name knots --network knatum-ci --ip "$KNOTS_IP" --user 1000:1000 \
             -v "$RUNNER_TEMP/knatum-node-data:/data" \
             -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \
-            -e APPS_SUBNET=10.21.0.0/16 \
+            -e APPS_SUBNET="$APPS_SUBNET" \
             -e P2P_PORT=18446 -e P2P_WHITEBIND_PORT=18448 -e RPC_PORT=18447 -e TOR_PORT=18445 \
             -e ZMQ_RAWBLOCK_PORT=28332 -e ZMQ_RAWTX_PORT=28333 -e ZMQ_HASHBLOCK_PORT=28334 \
             -e ZMQ_SEQUENCE_PORT=28335 -e ZMQ_HASHTX_PORT=28336 \
             -e TOR_HOST=127.0.0.1 -e TOR_SOCKS_PORT=9050 -e TOR_CONTROL_PORT=9051 -e TOR_CONTROL_PASSWORD=ci-test \
             -e I2P_HOST=127.0.0.1 -e I2P_SAM_PORT=7656 \
-            -e BITCOIND_IP=127.0.0.1 -e RPC_USER=ci-test -e RPC_PASS=ci-test \
+            -e BITCOIND_IP="$KNOTS_IP" -e RPC_USER=ci-test -e RPC_PASS=ci-test \
             -e DEVICE_DOMAIN_NAME=localhost -e P2P_HIDDEN_SERVICE=ci-p2p.onion -e RPC_HIDDEN_SERVICE=ci-rpc.onion \
             "$IMAGE"
+          # Do not start the proxy/browser suite until the real Knots RPC listener is ready.
+          rpc_ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec knots bitcoin-cli -datadir=/data -rpcconnect="$KNOTS_IP" -rpcport=18447 \
+              -rpcuser=ci-test -rpcpassword=ci-test getblockchaininfo >/tmp/knots-rpc.json 2>/tmp/knots-rpc-error; then
+              rpc_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$rpc_ready" != 1 ]]; then
+            echo "Knots RPC did not become ready at $KNOTS_IP:18447"
+            cat /tmp/knots-rpc-error || true
+            docker logs knots
+            exit 1
+          fi
+          cat /tmp/knots-rpc.json
+          docker run -d --name datum-stub --network knatum-ci \
+            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
           docker build -t knatum-web-ci ./knatum-web
           docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
@@ -352,6 +427,16 @@ jobs:
         env:
           KNATUM_TEST_URL: http://127.0.0.1:8080
         run: node knatum-knots/tests/dock.spec.mjs
+      - name: Capture browser-test diagnostics and upstream logs
+        if: always()
+        shell: bash
+        run: |
+          echo "=== Knatum web container logs ==="
+          docker logs knatum-web 2>&1 || true
+          echo "=== Knots dashboard container logs ==="
+          docker logs knots 2>&1 || true
+          echo "=== Container state ==="
+          docker ps -a --filter name=knatum --filter name=knots || true
       - name: Clean up Knatum browser test containers
         if: always()
         shell: bash

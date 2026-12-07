@@ -165,5 +165,77 @@ def test_manifest_exposes_generated_datum_admin_credentials():
 
     hook = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "hooks" / "pre-start").read_text()
     assert '--arg admin "${APP_PASSWORD:-umbrel}"' in hook
-    assert "| .api.admin_password=$admin" in hook
-    assert 'if .api.admin_password == "umbrel"' not in hook
+    assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in hook
+    assert 'if .api.admin_password == "umbrel"' in hook
+
+
+def test_datum_login_challenge_is_requested_when_dashboard_opens(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    requested = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            requested.append(url)
+            if url.endswith("/clients"):
+                return httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="DATUM Gateway", nonce="test", qop="auth", algorithm=SHA-256'},
+                                      content="This action requires admin access.",
+                                      request=httpx.Request(method, url))
+            body = '<!doctype html><html><head><title>DATUM</title></head><body><main>DATUM status</main></body></html>'
+            return httpx.Response(200, headers={"content-type":"text/html"}, content=body,
+                                  request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        home = client.get("/datum/")
+        assert home.status_code == 200
+        assert 'id="knatum-datum-auth-challenge"' in home.text
+        assert 'src="/datum/clients"' in home.text
+        challenge = client.get("/datum/clients")
+        assert challenge.status_code == 401
+        assert challenge.headers["www-authenticate"].startswith("Digest")
+        assert requested == [main.DATUM_DASHBOARD_URL + "/", main.DATUM_DASHBOARD_URL + "/clients"]
+
+
+def test_wallet_generator_and_camera_qr_features_are_present():
+    from pathlib import Path
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    script = (static / "wallet-features.js").read_text()
+    assert 'id="wallet-generator"' in html
+    assert 'alt="Knettermans Wallet Generator"' in html
+    assert "21-word BIP39" in html
+    assert "air-gapped device" in html
+    assert 'id="scan-signed-qr"' in html
+    assert 'id="show-unsigned-qr"' in html
+    assert "crypto-psbt" in script
+    assert "BrowserMultiFormatReader" in script
+    assert "knettermans-watch-only" in script
+    assert 'camera=(self)' in (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
+
+
+def test_dashboard_websocket_routes_cover_knots_and_datum():
+    from app.main import app
+
+    websocket_paths = {
+        route.path for route in app.routes
+        if route.__class__.__name__ == "APIWebSocketRoute"
+    }
+    assert "/datum/{path:path}" in websocket_paths
+    assert "/{path:path}" in websocket_paths
+
+
+def test_browser_process_polyfill_is_loaded_before_wallet_dependencies():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    polyfill = (static / "buffer-polyfill.js").read_text()
+    entry = (static / "app.js").read_text()
+    assert 'import process from "process"' in polyfill
+    assert "globalThis.process = process" in polyfill
+    assert entry.index('import "./buffer-polyfill.js"') < entry.index('import * as bitcoin')
