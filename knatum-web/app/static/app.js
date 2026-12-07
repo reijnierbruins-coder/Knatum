@@ -1,3 +1,5 @@
+// Install the browser Buffer global before wallet/crypto dependencies are evaluated.
+import "./buffer-polyfill.js";
 import * as bitcoin from "bitcoinjs-lib";
 import { BIP32Factory } from "bip32";
 import * as ecc from "@bitcoin-js/tiny-secp256k1-asmjs";
