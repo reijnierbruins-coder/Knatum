@@ -220,7 +220,7 @@ async def websocket_proxy(websocket: WebSocket, upstream_base: str, upstream_pat
 
     excluded = {"host", "connection", "upgrade", "sec-websocket-key",
                 "sec-websocket-version", "sec-websocket-extensions",
-                "sec-websocket-protocol", "content-length"}
+                "sec-websocket-protocol", "content-length", "origin"}
     headers = [(key, value) for key, value in websocket.headers.items()
                if key.lower() not in excluded]
     headers.extend([
