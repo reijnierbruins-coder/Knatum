@@ -313,7 +313,7 @@ jobs:
           networks = subprocess.check_output(["docker", "network", "inspect", *ids], text=True) if ids else "[]"
           used = []
           for item in json.loads(networks):
-              for config in item.get("IPAM", {}).get("Config", []):
+              for config in (item.get("IPAM") or {}).get("Config") or []:
                   if config.get("Subnet"):
                       used.append(ipaddress.ip_network(config["Subnet"], strict=False))
           routes = subprocess.check_output(["ip", "-4", "route", "show"], text=True)
