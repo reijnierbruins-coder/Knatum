@@ -73,7 +73,10 @@ try {
   if (!(await page.locator('#qr-frame-text').textContent()).startsWith('ur:crypto-psbt/')) throw new Error('Animated PSBT QR is not in the Android-compatible UR format')
   await page.getByRole('button', {name: 'Close'}).click()
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
-  await page.getByRole('link', {name: 'Wallet'}).click()
+  // Match the exact Watch-only route; "Wallet" also matches "Wallet Generator".
+  const watchOnlyLink = page.locator('a[href="/wallet#watch"]')
+  await watchOnlyLink.waitFor({state: 'visible'})
+  await watchOnlyLink.click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#watch')
   await page.getByText('Knatum', {exact: false}).first().waitFor({state: 'visible'})
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})

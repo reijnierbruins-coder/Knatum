@@ -304,23 +304,56 @@ jobs:
           grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-knots-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
           docker pull "$IMAGE"
-          docker network create --driver bridge --subnet 172.30.0.0/16 knatum-ci
-          docker run -d --name datum-stub --network knatum-ci \
-            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
+          # Let Docker choose an unused subnet, then reserve a node address inside it.
+          # Knots binds RPC to BITCOIND_IP and separately to 127.0.0.1. Using
+          # 0.0.0.0 for BITCOIND_IP makes those listeners overlap and bitcoind exits.
+          docker network create --driver bridge knatum-ci
+          APPS_SUBNET="$(docker network inspect knatum-ci --format '{{(index .IPAM.Config 0).Subnet}}')"
+          NETWORK_GATEWAY="$(docker network inspect knatum-ci --format '{{(index .IPAM.Config 0).Gateway}}')"
+          KNOTS_IP="$(python - "$APPS_SUBNET" "$NETWORK_GATEWAY" <<'PY'
+          import ipaddress, sys
+          network = ipaddress.ip_network(sys.argv[1])
+          gateway = ipaddress.ip_address(sys.argv[2])
+          candidate = gateway + 10
+          if candidate not in network or candidate == network.broadcast_address:
+              raise SystemExit(f"No safe Knots address in {network}")
+          print(candidate)
+          PY
+          )"
           mkdir -p "$RUNNER_TEMP/knatum-node-data"
           sudo chown -R 1000:1000 "$RUNNER_TEMP/knatum-node-data"
-          docker run -d --name knots --network knatum-ci --user 1000:1000 \
+          # Start Knots first so its reserved address cannot be allocated to another test container.
+          docker run -d --name knots --network knatum-ci --ip "$KNOTS_IP" --user 1000:1000 \
             -v "$RUNNER_TEMP/knatum-node-data:/data" \
             -e BITCOIN_DIR=/data -e APP_STATE_DIR=/data/app \
-            -e APPS_SUBNET=172.30.0.0/16 \
+            -e APPS_SUBNET="$APPS_SUBNET" \
             -e P2P_PORT=18446 -e P2P_WHITEBIND_PORT=18448 -e RPC_PORT=18447 -e TOR_PORT=18445 \
             -e ZMQ_RAWBLOCK_PORT=28332 -e ZMQ_RAWTX_PORT=28333 -e ZMQ_HASHBLOCK_PORT=28334 \
             -e ZMQ_SEQUENCE_PORT=28335 -e ZMQ_HASHTX_PORT=28336 \
             -e TOR_HOST=127.0.0.1 -e TOR_SOCKS_PORT=9050 -e TOR_CONTROL_PORT=9051 -e TOR_CONTROL_PASSWORD=ci-test \
             -e I2P_HOST=127.0.0.1 -e I2P_SAM_PORT=7656 \
-            -e BITCOIND_IP=0.0.0.0 -e RPC_USER=ci-test -e RPC_PASS=ci-test \
+            -e BITCOIND_IP="$KNOTS_IP" -e RPC_USER=ci-test -e RPC_PASS=ci-test \
             -e DEVICE_DOMAIN_NAME=localhost -e P2P_HIDDEN_SERVICE=ci-p2p.onion -e RPC_HIDDEN_SERVICE=ci-rpc.onion \
             "$IMAGE"
+          # Do not start the proxy/browser suite until the real Knots RPC listener is ready.
+          rpc_ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec knots bitcoin-cli -datadir=/data -rpcconnect="$KNOTS_IP" -rpcport=18447 \
+              -rpcuser=ci-test -rpcpassword=ci-test getblockchaininfo >/tmp/knots-rpc.json 2>/tmp/knots-rpc-error; then
+              rpc_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$rpc_ready" != 1 ]]; then
+            echo "Knots RPC did not become ready at $KNOTS_IP:18447"
+            cat /tmp/knots-rpc-error || true
+            docker logs knots
+            exit 1
+          fi
+          cat /tmp/knots-rpc.json
+          docker run -d --name datum-stub --network knatum-ci \
+            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
           docker build -t knatum-web-ci ./knatum-web
           docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
