@@ -360,6 +360,16 @@ jobs:
         env:
           KNATUM_TEST_URL: http://127.0.0.1:8080
         run: node knatum-knots/tests/dock.spec.mjs
+      - name: Capture browser-test diagnostics and upstream logs
+        if: always()
+        shell: bash
+        run: |
+          echo "=== Knatum web container logs ==="
+          docker logs knatum-web 2>&1 || true
+          echo "=== Knots dashboard container logs ==="
+          docker logs knots 2>&1 || true
+          echo "=== Container state ==="
+          docker ps -a --filter name=knatum --filter name=knots || true
       - name: Clean up Knatum browser test containers
         if: always()
         shell: bash
