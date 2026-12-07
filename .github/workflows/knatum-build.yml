@@ -304,11 +304,37 @@ jobs:
           grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-knots-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
           docker pull "$IMAGE"
-          # Let Docker choose an unused subnet, then reserve a node address inside it.
-          # Knots binds RPC to BITCOIND_IP and separately to 127.0.0.1. Using
-          # 0.0.0.0 for BITCOIND_IP makes those listeners overlap and bitcoind exits.
-          docker network create --driver bridge knatum-ci
-          APPS_SUBNET="$(docker network inspect knatum-ci --format '{{(index .IPAM.Config 0).Subnet}}')"
+          # Select a free /24 and configure it explicitly: Docker only permits
+          # --ip when the network has a user-configured subnet. Check both Docker
+          # networks and host routes so this does not repeat the old subnet clash.
+          APPS_SUBNET="$(python - <<'PY'
+          import ipaddress, json, subprocess
+          ids = subprocess.check_output(["docker", "network", "ls", "-q"], text=True).split()
+          networks = subprocess.check_output(["docker", "network", "inspect", *ids], text=True) if ids else "[]"
+          used = []
+          for item in json.loads(networks):
+              for config in item.get("IPAM", {}).get("Config", []):
+                  if config.get("Subnet"):
+                      used.append(ipaddress.ip_network(config["Subnet"], strict=False))
+          routes = subprocess.check_output(["ip", "-4", "route", "show"], text=True)
+          for line in routes.splitlines():
+              token = line.split()[0]
+              if token == "default":
+                  continue
+              try:
+                  used.append(ipaddress.ip_network(token, strict=False))
+              except ValueError:
+                  pass
+          pools = (ipaddress.ip_network("172.30.0.0/16"), ipaddress.ip_network("172.31.0.0/16"))
+          for pool in pools:
+              for candidate in pool.subnets(new_prefix=24):
+                  if not any(candidate.overlaps(existing) for existing in used):
+                      print(candidate)
+                      raise SystemExit(0)
+          raise SystemExit("No unused /24 subnet available for Knatum CI")
+          PY
+          )"
+          docker network create --driver bridge --subnet "$APPS_SUBNET" knatum-ci
           NETWORK_GATEWAY="$(docker network inspect knatum-ci --format '{{(index .IPAM.Config 0).Gateway}}')"
           KNOTS_IP="$(python - "$APPS_SUBNET" "$NETWORK_GATEWAY" <<'PY'
           import ipaddress, sys
