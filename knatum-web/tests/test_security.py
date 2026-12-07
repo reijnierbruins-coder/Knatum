@@ -217,3 +217,25 @@ def test_wallet_generator_and_camera_qr_features_are_present():
     assert "BrowserMultiFormatReader" in script
     assert "knettermans-watch-only" in script
     assert 'camera=(self)' in (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
+
+
+def test_dashboard_websocket_routes_cover_knots_and_datum():
+    from app.main import app
+
+    websocket_paths = {
+        route.path for route in app.routes
+        if route.__class__.__name__ == "APIWebSocketRoute"
+    }
+    assert "/datum/{path:path}" in websocket_paths
+    assert "/{path:path}" in websocket_paths
+
+
+def test_browser_process_polyfill_is_loaded_before_wallet_dependencies():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    polyfill = (static / "buffer-polyfill.js").read_text()
+    entry = (static / "app.js").read_text()
+    assert 'import process from "process"' in polyfill
+    assert "globalThis.process = process" in polyfill
+    assert entry.index('import "./buffer-polyfill.js"') < entry.index('import * as bitcoin')
