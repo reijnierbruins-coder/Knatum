@@ -211,10 +211,10 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     return Response(content, status_code=upstream.status_code, headers=response_headers)
 
 
-async def websocket_proxy(websocket: WebSocket, upstream_base: str) -> None:
+async def websocket_proxy(websocket: WebSocket, upstream_base: str, upstream_path: str | None = None) -> None:
     """Bridge a browser WebSocket to the dashboard without terminating its stream."""
     target = upstream_base.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
-    target += websocket.url.path
+    target += upstream_path if upstream_path is not None else websocket.url.path
     if websocket.url.query:
         target += "?" + websocket.url.query
 
@@ -271,6 +271,8 @@ async def websocket_proxy(websocket: WebSocket, upstream_base: str) -> None:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
         for task in done:
+            if task.cancelled():
+                continue
             error = task.exception()
             if error and not isinstance(error, (WebSocketDisconnect, ConnectionClosed)):
                 raise error
@@ -283,6 +285,11 @@ async def websocket_proxy(websocket: WebSocket, upstream_base: str) -> None:
     finally:
         if upstream is not None:
             await upstream.close()
+
+
+@app.websocket("/datum/{path:path}")
+async def datum_dashboard_websocket(path: str, websocket: WebSocket):
+    await websocket_proxy(websocket, DATUM_DASHBOARD_URL, "/" + path)
 
 
 @app.websocket("/{path:path}")
