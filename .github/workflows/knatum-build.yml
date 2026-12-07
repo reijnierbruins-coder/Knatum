@@ -334,8 +334,16 @@ jobs:
           raise SystemExit("No unused /24 subnet available for Knatum CI")
           PY
           )"
-          docker network create --driver bridge --subnet "$APPS_SUBNET" knatum-ci
-          NETWORK_GATEWAY="$(docker network inspect knatum-ci --format '{{(index .IPAM.Config 0).Gateway}}')"
+          NETWORK_GATEWAY="$(python - "$APPS_SUBNET" <<'PY'
+          import ipaddress, sys
+          network = ipaddress.ip_network(sys.argv[1])
+          gateway = network.network_address + 1
+          if gateway not in network or gateway == network.broadcast_address:
+              raise SystemExit(f"No safe gateway address in {network}")
+          print(gateway)
+          PY
+          )"
+          docker network create --driver bridge --subnet "$APPS_SUBNET" --gateway "$NETWORK_GATEWAY" knatum-ci
           KNOTS_IP="$(python - "$APPS_SUBNET" "$NETWORK_GATEWAY" <<'PY'
           import ipaddress, sys
           network = ipaddress.ip_network(sys.argv[1])
