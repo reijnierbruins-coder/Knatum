@@ -6,7 +6,9 @@ RPC cookie from a read-only mount and performs descriptor-based UTXO scans.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -15,10 +17,12 @@ from pathlib import Path
 from decimal import Decimal
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 import httpx
+from websockets.exceptions import ConnectionClosed
+from websockets.legacy.client import connect as websocket_connect
 from pydantic import BaseModel, Field
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -30,6 +34,7 @@ RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
+logger = logging.getLogger("knatum.proxy")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
@@ -204,6 +209,86 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     if cookie:
         response_headers["set-cookie"] = cookie.replace("Path=/;", "Path=" + prefix + "/;")
     return Response(content, status_code=upstream.status_code, headers=response_headers)
+
+
+async def websocket_proxy(websocket: WebSocket, upstream_base: str) -> None:
+    """Bridge a browser WebSocket to the dashboard without terminating its stream."""
+    target = upstream_base.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
+    target += websocket.url.path
+    if websocket.url.query:
+        target += "?" + websocket.url.query
+
+    excluded = {"host", "connection", "upgrade", "sec-websocket-key",
+                "sec-websocket-version", "sec-websocket-extensions",
+                "sec-websocket-protocol", "content-length"}
+    headers = [(key, value) for key, value in websocket.headers.items()
+               if key.lower() not in excluded]
+    headers.extend([
+        ("Origin", upstream_base),
+        ("X-Forwarded-Host", websocket.headers.get("host", "")),
+        ("X-Forwarded-Proto", websocket.url.scheme),
+    ])
+    protocols = websocket.headers.get("sec-websocket-protocol", "")
+    subprotocols = [item.strip() for item in protocols.split(",") if item.strip()]
+    upstream = None
+    try:
+        upstream = await websocket_connect(
+            target,
+            extra_headers=headers,
+            subprotocols=subprotocols or None,
+            origin=upstream_base,
+            open_timeout=10,
+            close_timeout=2,
+            ping_interval=None,
+            max_size=None,
+        )
+        accept_args = {"subprotocol": upstream.subprotocol} if upstream.subprotocol else {}
+        await websocket.accept(**accept_args)
+
+        async def browser_to_dashboard():
+            while True:
+                message = await websocket.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                if message.get("text") is not None:
+                    await upstream.send(message["text"])
+                elif message.get("bytes") is not None:
+                    await upstream.send(message["bytes"])
+
+        async def dashboard_to_browser():
+            async for message in upstream:
+                if isinstance(message, str):
+                    await websocket.send_text(message)
+                else:
+                    await websocket.send_bytes(message)
+
+        tasks = {
+            asyncio.create_task(browser_to_dashboard()),
+            asyncio.create_task(dashboard_to_browser()),
+        }
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            error = task.exception()
+            if error and not isinstance(error, (WebSocketDisconnect, ConnectionClosed)):
+                raise error
+    except (WebSocketDisconnect, ConnectionClosed):
+        pass
+    except Exception:
+        logger.exception("Dashboard WebSocket proxy failed for %s", websocket.url.path)
+        if websocket.client_state.name == "CONNECTED":
+            await websocket.close(code=1011, reason="Dashboard WebSocket unavailable")
+    finally:
+        if upstream is not None:
+            await upstream.close()
+
+
+@app.websocket("/{path:path}")
+async def knots_dashboard_websocket(path: str, websocket: WebSocket):
+    # The browser dashboard uses same-origin WebSockets for live node state.
+    await websocket_proxy(websocket, KNOTS_DASHBOARD_URL)
 
 
 @app.api_route("/datum", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
