@@ -368,3 +368,17 @@ def test_browser_process_polyfill_is_loaded_before_wallet_dependencies():
     assert 'import process from "process"' in polyfill
     assert "globalThis.process = process" in polyfill
     assert entry.index('import "./buffer-polyfill.js"') < entry.index('import * as bitcoin')
+
+
+def test_datum_is_embedded_in_knatum_shell_with_external_return_navigation():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    assert 'id="datum" class="panel dashboard-panel"' in html
+    assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
+    assert 'href="/" target="_top" aria-label="Back to Knatum">← Back to Knatum</a>' in html
+    assert 'href="#datum" data-tab="datum"' in html
+    # The return control is owned by Knatum; the upstream DATUM HTML is not modified.
+    main_py = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
+    assert "add_knatum_return_link" not in main_py
