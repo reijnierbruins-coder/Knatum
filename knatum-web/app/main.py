@@ -164,19 +164,6 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
 
-def add_knatum_return_link(content: str) -> str:
-    """Add a fixed, non-layout-shifting return control to each DATUM HTML page."""
-    if 'id="knatum-return-nav"' in content or "</body>" not in content.lower():
-        return content
-    stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
-    nav = (
-        '<nav id="knatum-return-nav" aria-label="Knatum navigation">'
-        '<a href="/" target="_top">← Back to Knatum</a></nav>'
-    )
-    if re.search(r"</head>", content, re.IGNORECASE):
-        content = re.sub(r"</head>", stylesheet + "</head>", content, count=1, flags=re.IGNORECASE)
-    return re.sub(r"</body>", nav + "</body>", content, count=1, flags=re.IGNORECASE)
-
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
@@ -212,8 +199,6 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
-        if prefix == "/datum" and is_html and decoded:
-            decoded = add_knatum_return_link(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
