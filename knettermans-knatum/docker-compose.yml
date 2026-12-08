@@ -24,8 +24,10 @@ services:
       DATUM_DASHBOARD_URL: "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}"
       DATUM_API_URL: "http://${APP_KNATUM_DATUM_IP}:${APP_KNATUM_DATUM_API_PORT}/umbrel-api"
       DATUM_ADMIN_PASSWORD: ${APP_PASSWORD}
+      DATUM_CONFIG_FILE: /run/datum/datum_gateway_config.json
     volumes:
       - ${APP_KNATUM_KNOTS_DATA_DIR}:/run/knots:ro
+      - ${APP_DATA_DIR}/data/datum/settings/:/run/datum:ro
     networks:
       default:
         ipv4_address: ${APP_KNATUM_WEB_IP}
