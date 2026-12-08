@@ -242,6 +242,50 @@ def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatc
         assert requested[-2:] == [main.DATUM_DASHBOARD_URL + "/config", main.DATUM_DASHBOARD_URL + "/config"]
 
 
+def test_datum_threads_and_command_keep_native_digest_uri_and_shared_scope(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    requested = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            requested.append((method, url, kwargs.get("headers", {}).get("authorization", "")))
+            path = url.split(main.DATUM_DASHBOARD_URL, 1)[-1]
+            auth = kwargs.get("headers", {}).get("authorization", "")
+            if path in ("/threads", "/cmd") and f'uri="{path}"' not in auth:
+                return httpx.Response(401, headers={"www-authenticate": 'Digest realm="DATUM Gateway", nonce="test", qop="auth", algorithm=SHA-256'},
+                                      request=httpx.Request(method, url))
+            return httpx.Response(200, headers={"content-type": "text/html"},
+                                  content="<main>DATUM ADMIN PAGE</main>",
+                                  request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        challenge = client.get("/threads", follow_redirects=False)
+        assert challenge.status_code == 401
+        assert 'domain="/"' in challenge.headers["www-authenticate"]
+
+        digest_threads = ('Digest username="admin", realm="DATUM Gateway", nonce="test", '
+                          'uri="/threads", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
+        threads = client.get("/threads", headers={"Authorization": digest_threads})
+        assert threads.status_code == 200
+        assert requested[-1][1] == main.DATUM_DASHBOARD_URL + "/threads"
+        assert requested[-1][2] == digest_threads
+
+        digest_cmd = ('Digest username="admin", realm="DATUM Gateway", nonce="test", '
+                      'uri="/cmd", response="abc", qop=auth, nc=00000002, cnonce="xyz"')
+        command = client.post("/cmd", headers={"Origin": "http://testserver", "Authorization": digest_cmd},
+                              data={"csrf": "test"})
+        assert command.status_code == 200
+        assert requested[-1][1] == main.DATUM_DASHBOARD_URL + "/cmd"
+        assert requested[-1][2] == digest_cmd
+
+
 def test_wallet_generator_and_camera_qr_features_are_present():
     from pathlib import Path
     static = Path(__file__).resolve().parents[1] / "app" / "static"
