@@ -160,12 +160,12 @@ def test_manifest_exposes_generated_datum_admin_credentials():
     from pathlib import Path
 
     manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
-    assert 'defaultUsername: "admin"' in manifest
-    assert "deterministicPassword: true" in manifest
+    assert 'defaultUsername:' not in manifest
+    assert 'deterministicPassword:' not in manifest
 
     import yaml
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "knettermans-knatum" / "docker-compose.yml").read_text())
-    assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
+    assert "DATUM_ADMIN_PASSWORD" not in compose["services"]["web"]["environment"]
 
     hook = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "hooks" / "pre-start").read_text()
     assert '--arg admin "${APP_PASSWORD}"' in hook
@@ -212,13 +212,9 @@ def test_datum_digest_prompt_only_starts_from_datum_navigation(monkeypatch):
         assert "knatum-datum-auth-challenge" not in home.text
         assert "<iframe" not in home.text
 
-        monkeypatch.setattr(main, "DATUM_ADMIN_PASSWORD", "datum-ci-password")
         open_datum = client.get("/datum/open", follow_redirects=False)
-        assert open_datum.status_code == 200
-        assert "Username" in open_datum.text and "<code>admin</code>" in open_datum.text
-        assert "<code>datum-ci-password</code>" in open_datum.text
-        assert 'href="/clients"' in open_datum.text
-        assert open_datum.headers["cache-control"].startswith("no-store")
+        assert open_datum.status_code == 303
+        assert open_datum.headers["location"] == "/clients"
 
         challenge = client.get("/clients", follow_redirects=False)
         assert challenge.status_code == 401
