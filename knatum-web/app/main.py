@@ -210,9 +210,16 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         response_headers["content-security-policy"] = re.sub(
             r"frame-ancestors\s+[^;]+", "frame-ancestors 'self'", csp, flags=re.IGNORECASE
         )
+    # Share DATUM's Digest protection space across its admin pages on this origin.
+    # The Digest response remains bound to the exact URI and is verified upstream.
+    digest_challenge = response_headers.get("www-authenticate")
+    if upstream.status_code == 401 and digest_challenge and digest_challenge.lower().startswith("digest "):
+        if "domain=" not in digest_challenge.lower():
+            response_headers["www-authenticate"] = digest_challenge + ', domain="/"'
+
     location = upstream.headers.get("location")
     if location:
-        if location.startswith("/") and prefix and not location.startswith(prefix + "/") and not location.startswith(("/config", "/clients")):
+        if location.startswith("/") and prefix and not location.startswith(prefix + "/") and not location.startswith(("/config", "/clients", "/threads", "/cmd")):
             location = prefix + location
         elif location.startswith(upstream_base):
             location = prefix + location[len(upstream_base):]
@@ -363,6 +370,22 @@ async def datum_clients_auth_route(request: Request):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         same_origin(request)
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
+
+
+@app.api_route("/threads", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def datum_threads_auth_route(request: Request):
+    """Preserve DATUM's protected /threads URI for native Digest authentication."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "threads")
+
+
+@app.api_route("/cmd", methods=["POST", "PUT", "PATCH", "OPTIONS"])
+async def datum_command_auth_route(request: Request):
+    """Preserve DATUM's protected command endpoint and Digest URI."""
+    if request.method != "OPTIONS":
+        same_origin(request)
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "cmd")
 
 
 @app.api_route("/datum/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
