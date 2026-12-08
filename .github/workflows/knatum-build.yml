@@ -54,7 +54,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.19"
+          assert manifest["version"] == "0.1.20"
           assert manifest["defaultUsername"] == "admin"
           assert manifest["deterministicPassword"] is True
           assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
@@ -141,16 +141,19 @@ jobs:
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
-          assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
+          assert "add_knatum_return_link" not in main_py and "rewrite_datum_root_paths" in main_py
           assert 'async def datum_open' in main_py and '@app.api_route("/config"' in main_py
+          assert '@app.api_route("/threads"' in main_py and '@app.api_route("/cmd"' in main_py
+          assert ', domain="/"' in main_py
           assert "current_datum_admin_password" in main_py and "DATUM_CONFIG_FILE" in main_py
-          assert '|config(?:/' in main_py and '|clients(?:/' in main_py
+          assert '|config(?:/' in main_py and '|clients(?:/' in main_py and '|threads(?:/' in main_py and '|cmd(?:/' in main_py
           assert 'knatum-datum-auth-challenge' not in main_py
           assert 'defaultUsername: "admin"' in manifest_path.read_text() and "deterministicPassword: true" in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_bottom_nav_loader" not in main_py and "knatum-global-nav" not in main_py
           assert "X-Knatum-Bottom-Navigation" not in main_py
           assert "test_root_proxy_does_not_inject_runtime_navigation" in Path("knatum-web/tests/test_security.py").read_text()
+          assert "test_datum_proxy_preserves_original_dashboard_markup" in Path("knatum-web/tests/test_security.py").read_text()
           assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
           assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
