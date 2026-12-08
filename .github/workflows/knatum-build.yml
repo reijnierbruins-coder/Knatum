@@ -254,7 +254,7 @@ jobs:
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           git -C upstream diff --check
-          grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/datum/open'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
