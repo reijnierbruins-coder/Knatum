@@ -58,6 +58,8 @@ jobs:
           assert manifest["defaultUsername"] == "admin"
           assert manifest["deterministicPassword"] is True
           assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
+          assert compose["services"]["web"]["environment"]["DATUM_CONFIG_FILE"] == "/run/datum/datum_gateway_config.json"
+          assert "${APP_DATA_DIR}/data/datum/settings/:/run/datum:ro" in compose["services"]["web"]["volumes"]
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp", "wallet-generator.webp"):
@@ -141,6 +143,8 @@ jobs:
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
           assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
           assert 'async def datum_open' in main_py and '@app.api_route("/config"' in main_py
+          assert "current_datum_admin_password" in main_py and "DATUM_CONFIG_FILE" in main_py
+          assert 'config(?:/|["\' + "'" + '#?])' in main_py
           assert 'knatum-datum-auth-challenge' not in main_py
           assert 'defaultUsername: "admin"' in manifest_path.read_text() and "deterministicPassword: true" in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
