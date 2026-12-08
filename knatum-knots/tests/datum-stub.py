@@ -37,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
-        if path in {"/config", "/clients"}:
+        if path in {"/config", "/clients", "/threads", "/cmd"}:
             header = self.headers.get("Authorization", "")
             fields = authorization_fields(header) if header.startswith("Digest ") else {}
             uri = fields.get("uri", "")
@@ -60,10 +60,16 @@ class Handler(BaseHTTPRequestHandler):
                 challenge = f'Digest realm="{REALM}", nonce="{NONCE}", qop="auth", algorithm=SHA-256'
                 self.send_body(401, "text/plain", b"This action requires admin access.", {"WWW-Authenticate": challenge})
                 return
-            if path == "/config":
-                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><body><main>DATUM_CONFIG_TEST</main></body></html>")
-            else:
+            if path == "/cmd":
                 self.send_body(200, "application/json", b'{"authenticated":true}')
+            elif path == "/config":
+                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='/assets/style.css'></head><body><main>DATUM_CONFIG_TEST</main></body></html>")
+            else:
+                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='/assets/style.css'></head><body><main>DATUM_ADMIN_PAGE_TEST</main></body></html>")
+            return
+
+        if path == "/assets/style.css":
+            self.send_body(200, "text/css; charset=utf-8", b"body { background-color: rgb(10, 20, 30); color: rgb(240, 240, 240); }")
             return
 
         if path == "/":
