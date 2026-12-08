@@ -138,7 +138,7 @@ jobs:
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
           assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
-          assert 'async def datum_open' in main_py and 'rewrite_digest_authorization' in main_py
+          assert 'async def datum_open' in main_py and '@app.get("/clients")' in main_py
           assert 'knatum-datum-auth-challenge' not in main_py
           assert "deterministicPassword" in manifest_path.read_text() and 'defaultUsername: "admin"' in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
