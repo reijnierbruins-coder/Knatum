@@ -44,10 +44,12 @@ try {
   await page.waitForURL(url => url.pathname === '/datum/')
   await page.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
   if (datumAuthChallenges.length) throw new Error('DATUM requested authentication on the status dashboard: ' + datumAuthChallenges.join(', '))
-  const configChallenge = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname === '/config', {timeout: 10000})
   await page.getByRole('link', {name: 'Config'}).click()
   await page.waitForURL(url => url.pathname === '/config')
-  await configChallenge
+  // Playwright may finish the Digest handshake before the navigation promise
+  // resumes. The page-level response listener above records the challenge
+  // independently, so wait for the authenticated page rather than racing a
+  // second response listener against the browser's auth retry.
   await page.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
   const configBackground = await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
   if (configBackground !== 'rgb(10, 20, 30)') throw new Error('DATUM configuration stylesheet was not applied: ' + configBackground)
