@@ -160,8 +160,8 @@ def test_manifest_exposes_generated_datum_admin_credentials():
     from pathlib import Path
 
     manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
-    assert 'defaultUsername:' not in manifest
-    assert "deterministicPassword:" not in manifest
+    assert 'defaultUsername: "admin"' in manifest
+    assert "deterministicPassword: true" in manifest
 
     import yaml
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "knettermans-knatum" / "docker-compose.yml").read_text())
