@@ -199,7 +199,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         )
     location = upstream.headers.get("location")
     if location:
-        if location.startswith("/") and prefix and not location.startswith(prefix + "/"):
+        if location.startswith("/") and prefix and not location.startswith(prefix + "/") and not location.startswith(("/config", "/clients")):
             location = prefix + location
         elif location.startswith(upstream_base):
             location = prefix + location[len(upstream_base):]
