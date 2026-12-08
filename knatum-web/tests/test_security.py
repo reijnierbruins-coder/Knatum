@@ -158,6 +158,49 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
         ]
 
 
+
+def test_datum_admin_pages_keep_layout_assets_status_and_return_navigation(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    requested = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            requested.append(url)
+            body = (
+                '<!doctype html><html><head><title>DATUM admin</title>'
+                '<link rel="stylesheet" href="assets/admin.css"></head><body>'
+                '<a href="/">Status</a><a href="/config">Config</a>'
+                '<script src="assets/admin.js"></script><main>DATUM admin page</main>'
+                '</body></html>'
+            )
+            return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"},
+                                  content=body, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        for path in ("/config", "/clients", "/threads"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert 'href="/datum/assets/admin.css"' in response.text
+            assert 'src="/datum/assets/admin.js"' in response.text
+            assert 'href="/datum/">Status</a>' in response.text
+            assert 'href="/config">Config</a>' in response.text
+            assert 'id="knatum-return-nav"' in response.text
+            assert 'href="/" target="_top">← Back to Knatum</a>' in response.text
+
+    assert requested == [
+        main.DATUM_DASHBOARD_URL + "/config",
+        main.DATUM_DASHBOARD_URL + "/clients",
+        main.DATUM_DASHBOARD_URL + "/threads",
+    ]
+
+
 def test_knatum_shows_datum_credentials_and_keeps_app_password_configured():
     from pathlib import Path
 
