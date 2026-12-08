@@ -27,7 +27,7 @@ export default function Dock({className}: {className?: string}) {
 					<DockTrigger value='insights' to='/insights' Icon={InsightsIcon} label='Insights' active={activeTab === 'insights'} />
 					<DockTrigger value='settings' to='/settings' Icon={SettingsIcon} label='Settings' active={activeTab === 'settings'} />
 				</TabsList>
-				<DockExternalLink href='/datum/' image='/knatum-assets/logos/datum.jpg' label='Datum' />
+				<DockExternalLink href='/datum/open' image='/knatum-assets/logos/datum.jpg' label='Datum' />
 				<DockExternalLink href='/wallet#wallet-generator' image='/knatum-assets/logos/wallet-generator.webp' label='Wallet Generator' />
 				<DockExternalLink href='/wallet#watch' image='/knatum-assets/logos/watch-only.webp' label='Wallet' />
 				<DockExternalLink href='/wallet#signer' image='/knatum-assets/logos/offline-signer.webp' label='Signer' />
