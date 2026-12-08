@@ -145,13 +145,6 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
 
-def rewrite_digest_authorization(header: str, prefix: str) -> str:
-    """Translate the browser-visible Digest URI to the path received by upstream DATUM."""
-    if not prefix or not header.lower().startswith("digest "):
-        return header
-    uri_prefix = re.escape(prefix)
-    return re.sub(r'(?i)(\buri\s*=\s*")' + uri_prefix + r'(?=/|[?#"])', r'\1', header, count=1)
-
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -163,10 +156,6 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     headers["X-Forwarded-Proto"] = request.url.scheme
     headers["Origin"] = upstream_base
     headers["Referer"] = upstream_base + "/"
-    if prefix == "/datum":
-        for header_name in list(headers):
-            if header_name.lower() == "authorization":
-                headers[header_name] = rewrite_digest_authorization(headers[header_name], prefix)
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
             upstream = await client.request(request.method, target, headers=headers, content=await request.body())
@@ -315,11 +304,17 @@ async def datum_root(request: Request):
 
 
 @app.get("/datum/open")
-async def datum_open(request: Request):
-    """Run DATUM's protected /clients endpoint as a top-level browser request.
+async def datum_open():
+    """Start DATUM authentication as a top-level request when the user clicks Datum."""
+    return RedirectResponse("/clients", status_code=303)
 
-    This lets the browser display its native HTTP Digest credential prompt when
-    the user clicks Datum. Once DATUM accepts the credentials, return to its UI.
+
+@app.get("/clients")
+async def datum_login_challenge(request: Request):
+    """Proxy DATUM's protected endpoint at the same browser-visible path.
+
+    HTTP Digest hashes the request URI. Keeping /clients unchanged on both sides
+    lets the browser's native challenge response validate at upstream DATUM.
     """
     response = await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
     if response.status_code == 401:
