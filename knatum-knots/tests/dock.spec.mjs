@@ -5,6 +5,8 @@ try {
   const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
   const page = await context.newPage()
   const browserErrors = []
+  const datumAuthChallenges = []
+  page.on('response', response => { if (response.status() === 401) datumAuthChallenges.push(new URL(response.url()).pathname) })
   page.on('response', response => { if (response.status() >= 400) browserErrors.push('HTTP ' + response.status() + ' ' + response.url()) })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
   page.on('pageerror', error => browserErrors.push(error.stack || error.message))
@@ -30,8 +32,21 @@ try {
   await page.waitForURL(url => url.pathname === '/settings')
   await checkDockLinks()
   await page.getByRole('link', {name: 'Datum'}).click()
+  await page.waitForURL(url => url.pathname === '/datum/open')
+  await page.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
+  if (!(await page.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
+  if (!(await page.locator('code').filter({hasText: 'datum-ci-password'}).isVisible())) throw new Error('DATUM admin password is missing')
+  if (datumAuthChallenges.length) throw new Error('DATUM requested authentication before Continue: ' + datumAuthChallenges.join(', '))
+  await page.getByRole('link', {name: 'Continue to Datum'}).click()
   await page.waitForURL(url => url.pathname === '/datum/')
   await page.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
+  if (datumAuthChallenges.length) throw new Error('DATUM requested authentication on the status dashboard: ' + datumAuthChallenges.join(', '))
+  await page.getByRole('link', {name: 'Config'}).click()
+  await page.waitForURL(url => url.pathname === '/config')
+  await page.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
+  if (datumAuthChallenges.length !== 1 || datumAuthChallenges[0] !== '/config') {
+    throw new Error('Expected the only DATUM Digest challenge on Config, got: ' + datumAuthChallenges.join(', '))
+  }
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
