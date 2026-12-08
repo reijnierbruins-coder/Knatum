@@ -156,7 +156,7 @@ def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
         ]
 
 
-def test_manifest_exposes_generated_datum_admin_credentials():
+def test_knatum_has_no_global_login_but_keeps_datum_admin_password_configured():
     from pathlib import Path
 
     manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
