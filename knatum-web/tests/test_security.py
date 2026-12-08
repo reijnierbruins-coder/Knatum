@@ -136,9 +136,7 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
     with TestClient(main.app) as client:
         home = client.get("/datum/")
         assert home.status_code == 200
-        assert 'id="knatum-return-nav"' in home.text
-        assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
-        assert 'href="/knatum-assets/nav.css"' in home.text
+        assert 'id="knatum-return-nav"' not in home.text
         assert 'href="/datum/">Status</a>' in home.text
         assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
@@ -159,7 +157,7 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
 
 
 
-def test_datum_admin_pages_keep_layout_assets_status_and_return_navigation(monkeypatch):
+def test_datum_admin_pages_keep_layout_assets_and_status_navigation(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -191,8 +189,6 @@ def test_datum_admin_pages_keep_layout_assets_status_and_return_navigation(monke
             assert 'src="/datum/assets/admin.js"' in response.text
             assert 'href="/datum/">Status</a>' in response.text
             assert 'href="/config">Config</a>' in response.text
-            assert 'id="knatum-return-nav"' in response.text
-            assert 'href="/" target="_top">← Back to Knatum</a>' in response.text
 
     assert requested == [
         main.DATUM_DASHBOARD_URL + "/config",
