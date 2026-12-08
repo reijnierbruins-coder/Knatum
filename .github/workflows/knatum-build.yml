@@ -54,10 +54,10 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.18"
-          assert "defaultUsername" not in manifest
-          assert "deterministicPassword" not in manifest
-          assert "DATUM_ADMIN_PASSWORD" not in compose["services"]["web"]["environment"]
+          assert manifest["version"] == "0.1.19"
+          assert manifest["defaultUsername"] == "admin"
+          assert manifest["deterministicPassword"] is True
+          assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
           for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp", "wallet-generator.webp"):
@@ -140,9 +140,9 @@ jobs:
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
           assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
-          assert 'async def datum_open' in main_py and '@app.get("/clients")' in main_py
+          assert 'async def datum_open' in main_py and '@app.api_route("/config"' in main_py
           assert 'knatum-datum-auth-challenge' not in main_py
-          assert "defaultUsername:" not in manifest_path.read_text() and "deterministicPassword:" not in manifest_path.read_text()
+          assert 'defaultUsername: "admin"' in manifest_path.read_text() and "deterministicPassword: true" in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_bottom_nav_loader" not in main_py and "knatum-global-nav" not in main_py
           assert "X-Knatum-Bottom-Navigation" not in main_py
@@ -398,6 +398,7 @@ jobs:
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
             -e DATUM_DASHBOARD_URL=http://datum-stub \
             -e DATUM_API_URL=http://datum-stub/umbrel-api \
+            -e DATUM_ADMIN_PASSWORD=datum-ci-password \
             -e KNOTS_RPC_URL=http://knots:18447 -e KNOTS_RPC_USER=ci-test -e KNOTS_RPC_PASS=ci-test \
             knatum-web-ci
           ready=0
