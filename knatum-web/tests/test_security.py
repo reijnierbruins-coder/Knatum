@@ -119,7 +119,7 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
             if url.endswith("/"):
                 body = (
                     '<!doctype html><html><head><title>DATUM</title></head>'
-                    '<body><a href="/config">Config</a>'
+                    '<body><a href="/">Status</a><a href="/config">Config</a>'
                     '<script src="/assets/app.js"></script></body></html>'
                 )
                 return httpx.Response(200, headers={"content-type": "text/html"}, content=body,
@@ -136,7 +136,10 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
     with TestClient(main.app) as client:
         home = client.get("/datum/")
         assert home.status_code == 200
-        assert 'id="knatum-return-nav"' not in home.text
+        assert 'id="knatum-return-nav"' in home.text
+        assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
+        assert 'href="/knatum-assets/nav.css"' in home.text
+        assert 'href="/datum/">Status</a>' in home.text
         assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
 
