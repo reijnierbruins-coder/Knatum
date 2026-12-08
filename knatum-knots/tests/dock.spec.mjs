@@ -2,7 +2,8 @@ import { chromium } from 'playwright'
 const baseUrl = process.env.KNATUM_TEST_URL || 'http://127.0.0.1:8080'
 const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
-  const page = await browser.newPage()
+  const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
+  const page = await context.newPage()
   const browserErrors = []
   page.on('response', response => { if (response.status() >= 400) browserErrors.push('HTTP ' + response.status() + ' ' + response.url()) })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
