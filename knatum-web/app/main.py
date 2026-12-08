@@ -117,27 +117,6 @@ async def security_headers(request: Request, call_next):
 
 
 
-def add_knatum_return_link(html: str) -> str:
-    """Add a small return link without changing DATUM's native authentication flow."""
-    if 'id="knatum-return-nav"' in html:
-        return html
-    stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
-    nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
-    if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
-    elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
-        html = re.sub(r"(<html\b[^>]*>)", r"\1" + stylesheet, html, count=1, flags=re.IGNORECASE)
-    else:
-        html = stylesheet + html
-    body = re.search(r"<body\b[^>]*>", html, flags=re.IGNORECASE)
-    if body:
-        return html[:body.end()] + nav + html[body.end():]
-    html_tag = re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE)
-    if html_tag:
-        return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
-    return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
-
-
 def current_datum_admin_password() -> str:
     """Read the actual persisted DATUM password; use APP_PASSWORD only as a safe fallback."""
     try:
@@ -194,8 +173,6 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
-        if is_html and prefix == "/datum":
-            decoded = add_knatum_return_link(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
