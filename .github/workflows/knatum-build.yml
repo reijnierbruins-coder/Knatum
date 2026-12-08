@@ -389,7 +389,8 @@ jobs:
           fi
           cat /tmp/knots-rpc.json
           docker run -d --name datum-stub --network knatum-ci \
-            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
+            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.py:/tests/datum-stub.py:ro" \
+            python:3.12-alpine python /tests/datum-stub.py
           docker build -t knatum-web-ci ./knatum-web
           docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
