@@ -97,7 +97,7 @@ def test_wallet_workspace_has_no_overview_page_or_link():
     assert 'href="#signer"' in html
 
 
-def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
+def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -136,8 +136,7 @@ def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
     with TestClient(main.app) as client:
         home = client.get("/datum/")
         assert home.status_code == 200
-        assert 'id="knatum-return-nav"' in home.text
-        assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
+        assert 'id="knatum-return-nav"' not in home.text
         assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
 
