@@ -38,7 +38,6 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     assert 'href="/"' in html
     assert 'href="#datum"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
-    assert "<iframe" not in html
     app_js = (static / "app.js").read_text()
     assert 'activateTab("watch")' in app_js
     assert "/knatum-api/wallet/scan" in app_js
