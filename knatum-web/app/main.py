@@ -36,6 +36,7 @@ KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
 DATUM_ADMIN_PASSWORD = os.environ.get("DATUM_ADMIN_PASSWORD", "")
+DATUM_CONFIG_FILE = os.environ.get("DATUM_CONFIG_FILE", "/run/datum/datum_gateway_config.json")
 logger = logging.getLogger("knatum.proxy")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
@@ -135,6 +136,18 @@ def add_knatum_return_link(html: str) -> str:
     if html_tag:
         return html[:html_tag.end()] + "<body>" + nav + html[html_tag.end():]
     return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
+
+
+def current_datum_admin_password() -> str:
+    """Read the actual persisted DATUM password; use APP_PASSWORD only as a safe fallback."""
+    try:
+        config = json.loads(Path(DATUM_CONFIG_FILE).read_text(encoding="utf-8"))
+        password = config.get("api", {}).get("admin_password")
+        if isinstance(password, str) and password and password != "umbrel":
+            return password
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return DATUM_ADMIN_PASSWORD
 
 
 def rewrite_datum_root_paths(content: str, prefix: str) -> str:
@@ -308,7 +321,8 @@ async def datum_root(request: Request):
 @app.get("/datum/open", response_class=HTMLResponse)
 async def datum_open():
     """Show copyable DATUM admin credentials before entering its unauthenticated status dashboard."""
-    if not DATUM_ADMIN_PASSWORD:
+    admin_password = current_datum_admin_password()
+    if not admin_password:
         return HTMLResponse(
             "<!doctype html><title>DATUM credentials unavailable</title>"
             "<h1>DATUM admin credentials unavailable</h1>"
@@ -316,7 +330,7 @@ async def datum_open():
             status_code=503,
             headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"},
         )
-    password = html.escape(DATUM_ADMIN_PASSWORD)
+    password = html.escape(admin_password)
     page = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
