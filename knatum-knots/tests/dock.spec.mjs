@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 const baseUrl = process.env.KNATUM_TEST_URL || 'http://127.0.0.1:8080'
 const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
-  const context = await browser.newContext()
+  const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
   const page = await context.newPage()
   const browserErrors = []
   const datumAuthChallenges = []
@@ -48,15 +48,20 @@ try {
   await page.getByRole('link', {name: 'Config'}).click()
   await page.waitForURL(url => url.pathname === '/config')
   await configChallenge
+  await page.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
+  const configBackground = await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
+  if (configBackground !== 'rgb(10, 20, 30)') throw new Error('DATUM configuration stylesheet was not applied: ' + configBackground)
+
+  // A single Digest challenge must cover every native DATUM admin page and action.
+  await page.goto(baseUrl + '/clients', {waitUntil: 'domcontentloaded'})
+  await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  await page.goto(baseUrl + '/threads', {waitUntil: 'domcontentloaded'})
+  await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  const command = await page.request.post(baseUrl + '/cmd', {form: {csrf: 'test'}})
+  if (!command.ok()) throw new Error('DATUM command endpoint rejected the already-authenticated credentials')
   if (datumAuthChallenges.length !== 1 || datumAuthChallenges[0] !== '/config') {
-    throw new Error('Expected the only DATUM Digest challenge on Config, got: ' + datumAuthChallenges.join(', '))
+    throw new Error('Expected one Digest challenge shared by Config, Clients, Threads and commands, got: ' + datumAuthChallenges.join(', '))
   }
-  const authenticatedContext = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
-  const authenticatedPage = await authenticatedContext.newPage()
-  const authenticatedConfig = await authenticatedPage.goto(baseUrl + '/config', {waitUntil: 'domcontentloaded'})
-  if (!authenticatedConfig?.ok()) throw new Error('DATUM Configuration did not accept the displayed admin credentials')
-  await authenticatedPage.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
-  await authenticatedContext.close()
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
