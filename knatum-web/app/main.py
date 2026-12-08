@@ -7,7 +7,6 @@ RPC cookie from a read-only mount and performs descriptor-based UTXO scans.
 from __future__ import annotations
 
 import asyncio
-import html
 import json
 import logging
 import os
@@ -19,7 +18,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 import httpx
 from websockets.exceptions import ConnectionClosed
@@ -35,7 +34,6 @@ RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
-DATUM_ADMIN_PASSWORD = os.environ.get("DATUM_ADMIN_PASSWORD", "")
 logger = logging.getLogger("knatum.proxy")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
@@ -305,34 +303,10 @@ async def datum_root(request: Request):
 
 
 
-@app.get("/datum/open", response_class=HTMLResponse)
+@app.get("/datum/open")
 async def datum_open():
-    """Show DATUM credentials only after the user opens Datum."""
-    if not DATUM_ADMIN_PASSWORD:
-        return HTMLResponse(
-            "<!doctype html><title>DATUM credentials unavailable</title>"
-            "<h1>DATUM admin credentials unavailable</h1>"
-            "<p>Umbrel did not provide the generated app password. Check the Knatum app environment.</p>",
-            status_code=503,
-            headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"},
-        )
-    password = html.escape(DATUM_ADMIN_PASSWORD)
-    page = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<title>Knettermans Datum — Admin login</title>'
-        '<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e13;color:#edf2f7;font:16px/1.5 system-ui,sans-serif}'
-        'main{width:min(560px,calc(100% - 40px));padding:28px;background:#151b24;border:1px solid #2b3543;border-radius:16px}'
-        'p{color:#aab6c5}.credential{display:grid;gap:6px;margin:18px 0}code{display:block;padding:13px;background:#0b1017;border:1px solid #344153;border-radius:8px;overflow-wrap:anywhere;user-select:all;color:#fff}'
-        'a{display:inline-block;margin-top:12px;padding:11px 16px;border-radius:8px;background:#a65d0d;color:white;text-decoration:none;font-weight:650}</style>'
-        '</head><body><main><h1>Knettermans Datum</h1>'
-        '<p>Use these original DATUM administrator credentials to open the dashboard and its Config page.</p>'
-        '<div class="credential"><strong>Username</strong><code>admin</code></div>'
-        '<div class="credential"><strong>Password</strong><code>' + password + '</code></div>'
-        '<p>Select and copy the password. DATUM will then show its own native browser login prompt.</p>'
-        '<a href="/clients">Continue to DATUM</a></main></body></html>'
-    )
-    return HTMLResponse(page, headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
+    """Start DATUM's original HTTP Digest login only when the Datum link is opened."""
+    return RedirectResponse("/clients", status_code=303)
 
 
 @app.get("/clients")
