@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Small DATUM fixture with the same HTTP Digest challenge used by the browser flow."""
+from __future__ import annotations
+
+import hashlib
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+REALM = "DATUM Gateway"
+NONCE = "knatum-ci-datum-nonce"
+USERNAME = "admin"
+PASSWORD = "datum-ci-password"
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def authorization_fields(header: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for match in re.finditer(r'([A-Za-z][A-Za-z0-9_-]*)=(?:"([^"]*)"|([^, ]+))', header):
+        fields[match.group(1)] = match.group(2) if match.group(2) is not None else match.group(3)
+    return fields
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send_body(self, status: int, content_type: str, body: bytes, headers: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        if path == "/clients":
+            header = self.headers.get("Authorization", "")
+            fields = authorization_fields(header) if header.startswith("Digest ") else {}
+            uri = fields.get("uri", "")
+            valid = (
+                fields.get("username") == USERNAME
+                and fields.get("realm") == REALM
+                and fields.get("nonce") == NONCE
+                and fields.get("qop") == "auth"
+                and fields.get("algorithm", "SHA-256").upper() == "SHA-256"
+                and uri == "/clients"
+            )
+            if valid:
+                ha1 = digest(f"{USERNAME}:{REALM}:{PASSWORD}")
+                ha2 = digest(f"{self.command}:{uri}")
+                expected = digest(
+                    f"{ha1}:{NONCE}:{fields.get('nc', '')}:{fields.get('cnonce', '')}:auth:{ha2}"
+                )
+                valid = fields.get("response", "").lower() == expected
+            if not valid:
+                challenge = f'Digest realm="{REALM}", nonce="{NONCE}", qop="auth", algorithm=SHA-256'
+                self.send_body(401, "text/plain", b"This action requires admin access.", {"WWW-Authenticate": challenge})
+                return
+            self.send_body(200, "application/json", b'{"authenticated":true}')
+            return
+
+        if path == "/":
+            page = b"<!doctype html><html><head><title>DATUM</title></head><body><main>DATUM_PROXY_TEST</main></body></html>"
+            self.send_body(200, "text/html; charset=utf-8", page)
+            return
+
+        self.send_body(200, "text/plain; charset=utf-8", b"DATUM test endpoint")
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def log_message(self, format: str, *args: object) -> None:
+        print("datum-stub:", format % args, flush=True)
+
+
+ThreadingHTTPServer(("0.0.0.0", 80), Handler).serve_forever()
