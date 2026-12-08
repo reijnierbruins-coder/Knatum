@@ -138,15 +138,15 @@ def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
         assert home.status_code == 200
         assert 'id="knatum-return-nav"' in home.text
         assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
-        assert 'href="/datum/config"' in home.text
+        assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
 
         script = client.get("/datum/assets/app.js")
         assert script.status_code == 200
         assert 'fetch("/datum/api/config")' in script.text
-        assert 'window.location.href="/datum/config"' in script.text
+        assert 'window.location.href="/config"' in script.text
 
-        config = client.get("/datum/config")
+        config = client.get("/config")
         assert config.status_code == 200
         assert "DATUM CONFIG PAGE" in config.text
         assert requested == [
@@ -156,16 +156,18 @@ def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
         ]
 
 
-def test_knatum_has_no_global_login_but_keeps_datum_admin_password_configured():
+def test_knatum_shows_datum_credentials_and_keeps_app_password_configured():
     from pathlib import Path
 
     manifest = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "umbrel-app.yml").read_text()
-    assert 'defaultUsername:' not in manifest
-    assert 'deterministicPassword:' not in manifest
+    assert 'defaultUsername: "admin"' in manifest
+    assert 'deterministicPassword: true' in manifest
 
     import yaml
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "knettermans-knatum" / "docker-compose.yml").read_text())
-    assert "DATUM_ADMIN_PASSWORD" not in compose["services"]["web"]["environment"]
+    assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
+    assert compose["services"]["web"]["environment"]["DATUM_CONFIG_FILE"] == "/run/datum/datum_gateway_config.json"
+    assert "${APP_DATA_DIR}/data/datum/settings/:/run/datum:ro" in compose["services"]["web"]["volumes"]
 
     hook = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "hooks" / "pre-start").read_text()
     assert '--arg admin "${APP_PASSWORD}"' in hook
@@ -174,7 +176,7 @@ def test_knatum_has_no_global_login_but_keeps_datum_admin_password_configured():
     assert 'if .api.admin_password == "umbrel"' in hook
 
 
-def test_datum_digest_prompt_only_starts_from_datum_navigation(monkeypatch):
+def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatch, tmp_path):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -189,44 +191,55 @@ def test_datum_digest_prompt_only_starts_from_datum_navigation(monkeypatch):
         async def request(self, method, url, **kwargs):
             requested.append(url)
             auth = kwargs.get("headers", {}).get("authorization", "")
-            if url.endswith("/clients"):
+            if url.endswith("/config"):
                 forwarded_authorization.append(auth)
-                if 'uri="/clients"' not in auth:
+                if 'uri="/config"' not in auth:
                     return httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="DATUM Gateway", nonce="test", qop="auth", algorithm=SHA-256'},
-                                          content="This action requires admin access.",
+                                          content="Configuration requires admin access.",
                                           request=httpx.Request(method, url))
-                return httpx.Response(200, content='{"authenticated":true}', request=httpx.Request(method, url))
-            body = '<!doctype html><html><head><title>DATUM</title></head><body><main>DATUM status</main></body></html>'
+                return httpx.Response(200, headers={"content-type":"text/html"},
+                                      content="<main>DATUM CONFIG PAGE</main>",
+                                      request=httpx.Request(method, url))
+            body = ('<!doctype html><html><head><title>DATUM</title></head><body>'
+                    '<a href="/config">Config</a><main>DATUM status</main></body></html>')
             return httpx.Response(200, headers={"content-type":"text/html"}, content=body,
                                   request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text('{"api":{"admin_password":"persisted-datum-password"}}')
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    monkeypatch.setattr(main, "DATUM_ADMIN_PASSWORD", "fallback-ci-password")
     with TestClient(main.app) as client:
         root = client.get("/")
         assert root.status_code == 200
-        assert all(not url.endswith("/clients") for url in requested)
+        assert all(not url.endswith("/config") for url in requested)
+
+        open_datum = client.get("/datum/open", follow_redirects=False)
+        assert open_datum.status_code == 200
+        assert "<code>admin</code>" in open_datum.text
+        assert "<code>persisted-datum-password</code>" in open_datum.text
+        assert "fallback-ci-password" not in open_datum.text
+        assert 'href="/datum/"' in open_datum.text
+        assert open_datum.headers["cache-control"].startswith("no-store")
 
         home = client.get("/datum/")
         assert home.status_code == 200
-        assert 'id="knatum-return-nav"' in home.text
-        assert "knatum-datum-auth-challenge" not in home.text
-        assert "<iframe" not in home.text
+        assert 'href="/config"' in home.text
+        assert "DATUM status" in home.text
+        assert all(not url.endswith("/config") for url in requested)
 
-        open_datum = client.get("/datum/open", follow_redirects=False)
-        assert open_datum.status_code == 303
-        assert open_datum.headers["location"] == "/clients"
-
-        challenge = client.get("/clients", follow_redirects=False)
+        challenge = client.get("/config", follow_redirects=False)
         assert challenge.status_code == 401
         assert challenge.headers["www-authenticate"].startswith("Digest")
 
         digest = ('Digest username="admin", realm="DATUM Gateway", nonce="test", '
-                  'uri="/clients", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
-        authenticated = client.get("/clients", headers={"Authorization": digest}, follow_redirects=False)
-        assert authenticated.status_code == 303
-        assert authenticated.headers["location"] == "/datum/"
+                  'uri="/config", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
+        authenticated = client.get("/config", headers={"Authorization": digest}, follow_redirects=False)
+        assert authenticated.status_code == 200
+        assert "DATUM CONFIG PAGE" in authenticated.text
         assert forwarded_authorization[-1] == digest
-        assert requested[-2:] == [main.DATUM_DASHBOARD_URL + "/clients", main.DATUM_DASHBOARD_URL + "/clients"]
+        assert requested[-2:] == [main.DATUM_DASHBOARD_URL + "/config", main.DATUM_DASHBOARD_URL + "/config"]
 
 
 def test_wallet_generator_and_camera_qr_features_are_present():

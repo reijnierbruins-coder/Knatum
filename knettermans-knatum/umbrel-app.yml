@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.18"
+version: "0.1.19"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -18,6 +18,8 @@ repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 8080
 path: ""
+defaultUsername: "admin"
+deterministicPassword: true
 widgets:
   - id: "stats"
     type: "four-stats"
@@ -57,9 +59,9 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.18 removes the app-wide login prompt from Knatum and restores DATUM’s
-  native HTTP Digest login when the Datum section is opened. DATUM continues to use
-  Umbrel’s APP_PASSWORD unless an administrator has already changed its password.
+  Version 0.1.19 restores the DATUM credential handoff before the dashboard.
+  The status dashboard opens without authentication; DATUM's native admin
+  authentication is requested only when Configuration is opened.
 
 backupIgnore:
   - data/knots/blocks

@@ -7,6 +7,7 @@ RPC cookie from a read-only mount and performs descriptor-based UTXO scans.
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 import httpx
 from websockets.exceptions import ConnectionClosed
@@ -34,6 +35,8 @@ RPC_TIMEOUT = float(os.environ.get("KNOTS_RPC_TIMEOUT", "15"))
 KNOTS_DASHBOARD_URL = os.environ.get("KNOTS_DASHBOARD_URL", "http://10.21.21.70:3000").rstrip("/")
 DATUM_DASHBOARD_URL = os.environ.get("DATUM_DASHBOARD_URL", "http://10.21.21.71:7152").rstrip("/")
 DATUM_API_URL = os.environ.get("DATUM_API_URL", "http://10.21.21.71:7152/umbrel-api").rstrip("/")
+DATUM_ADMIN_PASSWORD = os.environ.get("DATUM_ADMIN_PASSWORD", "")
+DATUM_CONFIG_FILE = os.environ.get("DATUM_CONFIG_FILE", "/run/datum/datum_gateway_config.json")
 logger = logging.getLogger("knatum.proxy")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
@@ -135,12 +138,24 @@ def add_knatum_return_link(html: str) -> str:
     return "<!doctype html><html><head>" + stylesheet + "</head><body>" + nav + html + "</body></html>"
 
 
+def current_datum_admin_password() -> str:
+    """Read the actual persisted DATUM password; use APP_PASSWORD only as a safe fallback."""
+    try:
+        config = json.loads(Path(DATUM_CONFIG_FILE).read_text(encoding="utf-8"))
+        password = config.get("api", {}).get("admin_password")
+        if isinstance(password, str) and password and password != "umbrel":
+            return password
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return DATUM_ADMIN_PASSWORD
+
+
 def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     """Keep every root-relative DATUM page, asset and API request under /datum."""
     if not prefix:
         return content
     pattern = re.compile(
-        r"""(?P<lead>["'`(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
+        r"""(?P<lead>["'`(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|config(?:/|["'?#])|clients(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
@@ -197,7 +212,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         )
     location = upstream.headers.get("location")
     if location:
-        if location.startswith("/") and prefix and not location.startswith(prefix + "/"):
+        if location.startswith("/") and prefix and not location.startswith(prefix + "/") and not location.startswith(("/config", "/clients")):
             location = prefix + location
         elif location.startswith(upstream_base):
             location = prefix + location[len(upstream_base):]
@@ -303,25 +318,52 @@ async def datum_root(request: Request):
 
 
 
-@app.get("/datum/open")
+@app.get("/datum/open", response_class=HTMLResponse)
 async def datum_open():
-    """Start DATUM's original HTTP Digest login only when the Datum link is opened."""
-    return RedirectResponse("/clients", status_code=303)
+    """Show copyable DATUM admin credentials before entering its unauthenticated status dashboard."""
+    admin_password = current_datum_admin_password()
+    if not admin_password:
+        return HTMLResponse(
+            "<!doctype html><title>DATUM credentials unavailable</title>"
+            "<h1>DATUM admin credentials unavailable</h1>"
+            "<p>Umbrel did not provide the generated app password. Check the Knatum app environment.</p>",
+            status_code=503,
+            headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"},
+        )
+    password = html.escape(admin_password)
+    page = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Knettermans Datum — Admin credentials</title>'
+        '<style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e13;color:#edf2f7;font:16px/1.5 system-ui,sans-serif}'
+        'main{width:min(560px,calc(100% - 40px));padding:28px;background:#151b24;border:1px solid #2b3543;border-radius:16px}'
+        'p{color:#aab6c5}.credential{display:grid;gap:6px;margin:18px 0}code{display:block;padding:13px;background:#0b1017;border:1px solid #344153;border-radius:8px;overflow-wrap:anywhere;user-select:all;color:#fff}'
+        'a{display:inline-block;margin-top:12px;padding:11px 16px;border-radius:8px;background:#a65d0d;color:white;text-decoration:none;font-weight:650}</style>'
+        '</head><body><main><h1>Knettermans Datum</h1>'
+        '<p>Copy these administrator credentials. The dashboard opens without a login; Datum asks for them only when you open Configuration.</p>'
+        '<div class="credential"><strong>Username</strong><code>admin</code></div>'
+        '<div class="credential"><strong>Password</strong><code>' + password + '</code></div>'
+        '<p>Keep this page available so you can copy the password when Configuration asks for it.</p>'
+        '<a href="/datum/">Continue to Datum</a></main></body></html>'
+    )
+    return HTMLResponse(page, headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
 
 
-@app.get("/clients")
-async def datum_login_challenge(request: Request):
-    """Proxy DATUM's protected endpoint at the same browser-visible path.
+@app.api_route("/config", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def datum_config_auth_route(request: Request):
+    """Keep DATUM's protected /config URI unchanged so its native Digest challenge is valid."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "config")
 
-    HTTP Digest hashes the request URI. Keeping /clients unchanged on both sides
-    lets the browser's native challenge response validate at upstream DATUM.
-    """
-    response = await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
-    if response.status_code == 401:
-        return response
-    if 200 <= response.status_code < 300:
-        return RedirectResponse("/datum/", status_code=303)
-    return response
+
+@app.api_route("/clients", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def datum_clients_auth_route(request: Request):
+    """Preserve DATUM's protected /clients URI for its native Digest authentication."""
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        same_origin(request)
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
+
 
 @app.api_route("/datum/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_proxy(path: str, request: Request):

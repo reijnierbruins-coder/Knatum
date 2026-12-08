@@ -37,7 +37,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
-        if path == "/clients":
+        if path in {"/config", "/clients"}:
             header = self.headers.get("Authorization", "")
             fields = authorization_fields(header) if header.startswith("Digest ") else {}
             uri = fields.get("uri", "")
@@ -47,7 +47,7 @@ class Handler(BaseHTTPRequestHandler):
                 and fields.get("nonce") == NONCE
                 and fields.get("qop") == "auth"
                 and fields.get("algorithm", "SHA-256").upper() == "SHA-256"
-                and uri == "/clients"
+                and uri == path
             )
             if valid:
                 ha1 = digest(f"{USERNAME}:{REALM}:{PASSWORD}")
@@ -60,11 +60,14 @@ class Handler(BaseHTTPRequestHandler):
                 challenge = f'Digest realm="{REALM}", nonce="{NONCE}", qop="auth", algorithm=SHA-256'
                 self.send_body(401, "text/plain", b"This action requires admin access.", {"WWW-Authenticate": challenge})
                 return
-            self.send_body(200, "application/json", b'{"authenticated":true}')
+            if path == "/config":
+                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><body><main>DATUM_CONFIG_TEST</main></body></html>")
+            else:
+                self.send_body(200, "application/json", b'{"authenticated":true}')
             return
 
         if path == "/":
-            page = b"<!doctype html><html><head><title>DATUM</title></head><body><main>DATUM_PROXY_TEST</main></body></html>"
+            page = b'<!doctype html><html><head><title>DATUM</title></head><body><a href="/config">Config</a><main>DATUM_PROXY_TEST</main></body></html>'
             self.send_body(200, "text/html; charset=utf-8", page)
             return
 
