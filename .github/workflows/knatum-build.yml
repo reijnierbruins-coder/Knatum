@@ -144,7 +144,7 @@ jobs:
           assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
           assert 'async def datum_open' in main_py and '@app.api_route("/config"' in main_py
           assert "current_datum_admin_password" in main_py and "DATUM_CONFIG_FILE" in main_py
-          assert 'config(?:/|["\' + "'" + '#?])' in main_py
+          assert '|config(?:/' in main_py and '|clients(?:/' in main_py
           assert 'knatum-datum-auth-challenge' not in main_py
           assert 'defaultUsername: "admin"' in manifest_path.read_text() and "deterministicPassword: true" in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
