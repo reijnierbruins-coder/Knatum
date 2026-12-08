@@ -398,6 +398,7 @@ jobs:
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
             -e DATUM_DASHBOARD_URL=http://datum-stub \
             -e DATUM_API_URL=http://datum-stub/umbrel-api \
+            -e DATUM_ADMIN_PASSWORD=datum-ci-password \
             -e KNOTS_RPC_URL=http://knots:18447 -e KNOTS_RPC_USER=ci-test -e KNOTS_RPC_PASS=ci-test \
             knatum-web-ci
           ready=0
