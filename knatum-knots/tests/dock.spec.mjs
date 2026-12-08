@@ -7,7 +7,10 @@ try {
   const browserErrors = []
   const datumAuthChallenges = []
   page.on('response', response => { if (response.status() === 401) datumAuthChallenges.push(new URL(response.url()).pathname) })
-  page.on('response', response => { if (response.status() >= 400) browserErrors.push('HTTP ' + response.status() + ' ' + response.url()) })
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname
+    if (response.status() >= 400 && !(response.status() === 401 && path === '/config')) browserErrors.push('HTTP ' + response.status() + ' ' + response.url())
+  })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
   page.on('pageerror', error => browserErrors.push(error.stack || error.message))
   page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()) })
