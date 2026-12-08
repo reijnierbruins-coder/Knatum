@@ -207,16 +207,20 @@ def test_datum_digest_prompt_only_starts_from_datum_navigation(monkeypatch):
         assert "knatum-datum-auth-challenge" not in home.text
         assert "<iframe" not in home.text
 
-        challenge = client.get("/datum/open", follow_redirects=False)
+        open_datum = client.get("/datum/open", follow_redirects=False)
+        assert open_datum.status_code == 303
+        assert open_datum.headers["location"] == "/clients"
+
+        challenge = client.get("/clients", follow_redirects=False)
         assert challenge.status_code == 401
         assert challenge.headers["www-authenticate"].startswith("Digest")
 
         digest = ('Digest username="admin", realm="DATUM Gateway", nonce="test", '
-                  'uri="/datum/open", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
-        authenticated = client.get("/datum/open", headers={"Authorization": digest}, follow_redirects=False)
+                  'uri="/clients", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
+        authenticated = client.get("/clients", headers={"Authorization": digest}, follow_redirects=False)
         assert authenticated.status_code == 303
         assert authenticated.headers["location"] == "/datum/"
-        assert 'uri="/clients"' in forwarded_authorization[-1]
+        assert forwarded_authorization[-1] == digest
         assert requested[-2:] == [main.DATUM_DASHBOARD_URL + "/clients", main.DATUM_DASHBOARD_URL + "/clients"]
 
 
