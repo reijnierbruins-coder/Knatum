@@ -54,7 +54,7 @@ jobs:
           compose = yaml.safe_load(compose_path.read_text())
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
-          assert manifest["version"] == "0.1.15"
+          assert manifest["version"] == "0.1.16"
           assert manifest["defaultUsername"] == "admin"
           assert manifest["deterministicPassword"] is True
           assert manifest["port"] == 8080
