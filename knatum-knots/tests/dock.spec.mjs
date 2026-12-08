@@ -57,8 +57,11 @@ try {
   await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
   await page.goto(baseUrl + '/threads', {waitUntil: 'domcontentloaded'})
   await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
-  const command = await page.request.post(baseUrl + '/cmd', {form: {csrf: 'test'}})
-  if (!command.ok()) throw new Error('DATUM command endpoint rejected the already-authenticated credentials')
+  const commandStatus = await page.evaluate(async () => {
+    const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
+    return response.status
+  })
+  if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
   if (datumAuthChallenges.length !== 1 || datumAuthChallenges[0] !== '/config') {
     throw new Error('Expected one Digest challenge shared by Config, Clients, Threads and commands, got: ' + datumAuthChallenges.join(', '))
   }
