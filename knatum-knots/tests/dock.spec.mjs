@@ -35,15 +35,18 @@ try {
   await page.getByRole('link', {name: 'Datum'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#datum')
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
+  const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
+  if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
   await page.getByRole('link', {name: 'Back to Knatum'}).waitFor({state: 'visible'})
   await datumFrame.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
   if (!(await datumFrame.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
   if (!(await datumFrame.locator('code').filter({hasText: 'datum-ci-password'}).isVisible())) throw new Error('DATUM admin password is missing')
   await datumFrame.getByRole('link', {name: 'Continue to Datum'}).click()
-  await page.waitForFunction(() => document.querySelector('iframe[title="Knettermans Datum"]')?.contentWindow?.location.pathname === '/datum/')
+  await datumFramePage.waitForURL(url => url.pathname === '/datum/', {timeout: 30000})
   await datumFrame.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
+  const configNavigation = datumFramePage.waitForURL(url => url.pathname === '/config', {timeout: 30000})
   await datumFrame.getByRole('link', {name: 'Config'}).click()
-  await page.waitForFunction(() => document.querySelector('iframe[title="Knettermans Datum"]')?.contentWindow?.location.pathname === '/config')
+  await configNavigation
   // Chromium handles HTTP Digest's intermediate 401 challenge internally when
   // httpCredentials are configured; Playwright's page response events do not
   // consistently expose that handshake. Assert the authenticated page content
@@ -53,11 +56,11 @@ try {
   if (configBackground !== 'rgb(10, 20, 30)') throw new Error('DATUM configuration stylesheet was not applied: ' + configBackground)
 
   // The same browser credentials must work across every native DATUM admin page and action.
-  await datumFrame.locator('body').evaluate(() => { window.location.href = '/clients' })
-  await page.waitForFunction(() => document.querySelector('iframe[title="Knettermans Datum"]')?.contentWindow?.location.pathname === '/clients')
+  await datumFramePage.goto(new URL('/clients', baseUrl).toString())
+  await datumFramePage.waitForURL(url => url.pathname === '/clients', {timeout: 30000})
   await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
-  await datumFrame.locator('body').evaluate(() => { window.location.href = '/threads' })
-  await page.waitForFunction(() => document.querySelector('iframe[title="Knettermans Datum"]')?.contentWindow?.location.pathname === '/threads')
+  await datumFramePage.goto(new URL('/threads', baseUrl).toString())
+  await datumFramePage.waitForURL(url => url.pathname === '/threads', {timeout: 30000})
   await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
   const commandStatus = await datumFrame.locator('body').evaluate(async () => {
     const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
