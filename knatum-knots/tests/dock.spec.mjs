@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 const baseUrl = process.env.KNATUM_TEST_URL || 'http://127.0.0.1:8080'
 const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
-  const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
+  const context = await browser.newContext()
   const page = await context.newPage()
   const browserErrors = []
   const datumAuthChallenges = []
@@ -44,12 +44,19 @@ try {
   await page.waitForURL(url => url.pathname === '/datum/')
   await page.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
   if (datumAuthChallenges.length) throw new Error('DATUM requested authentication on the status dashboard: ' + datumAuthChallenges.join(', '))
+  const configChallenge = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname === '/config', {timeout: 10000})
   await page.getByRole('link', {name: 'Config'}).click()
   await page.waitForURL(url => url.pathname === '/config')
-  await page.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
+  await configChallenge
   if (datumAuthChallenges.length !== 1 || datumAuthChallenges[0] !== '/config') {
     throw new Error('Expected the only DATUM Digest challenge on Config, got: ' + datumAuthChallenges.join(', '))
   }
+  const authenticatedContext = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
+  const authenticatedPage = await authenticatedContext.newPage()
+  const authenticatedConfig = await authenticatedPage.goto(baseUrl + '/config', {waitUntil: 'domcontentloaded'})
+  if (!authenticatedConfig?.ok()) throw new Error('DATUM Configuration did not accept the displayed admin credentials')
+  await authenticatedPage.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
+  await authenticatedContext.close()
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
