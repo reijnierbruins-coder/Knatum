@@ -166,6 +166,8 @@ def test_knatum_shows_datum_credentials_and_keeps_app_password_configured():
     import yaml
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "knettermans-knatum" / "docker-compose.yml").read_text())
     assert compose["services"]["web"]["environment"]["DATUM_ADMIN_PASSWORD"] == "${APP_PASSWORD}"
+    assert compose["services"]["web"]["environment"]["DATUM_CONFIG_FILE"] == "/run/datum/datum_gateway_config.json"
+    assert "${APP_DATA_DIR}/data/datum/settings/:/run/datum:ro" in compose["services"]["web"]["volumes"]
 
     hook = (Path(__file__).resolve().parents[2] / "knettermans-knatum" / "hooks" / "pre-start").read_text()
     assert '--arg admin "${APP_PASSWORD}"' in hook
@@ -174,7 +176,7 @@ def test_knatum_shows_datum_credentials_and_keeps_app_password_configured():
     assert 'if .api.admin_password == "umbrel"' in hook
 
 
-def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatch):
+def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatch, tmp_path):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -204,7 +206,10 @@ def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatc
                                   request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
-    monkeypatch.setattr(main, "DATUM_ADMIN_PASSWORD", "datum-ci-password")
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text('{"api":{"admin_password":"persisted-datum-password"}}')
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    monkeypatch.setattr(main, "DATUM_ADMIN_PASSWORD", "fallback-ci-password")
     with TestClient(main.app) as client:
         root = client.get("/")
         assert root.status_code == 200
@@ -213,7 +218,8 @@ def test_datum_authentication_is_requested_only_when_config_is_opened(monkeypatc
         open_datum = client.get("/datum/open", follow_redirects=False)
         assert open_datum.status_code == 200
         assert "<code>admin</code>" in open_datum.text
-        assert "<code>datum-ci-password</code>" in open_datum.text
+        assert "<code>persisted-datum-password</code>" in open_datum.text
+        assert "fallback-ci-password" not in open_datum.text
         assert 'href="/datum/"' in open_datum.text
         assert open_datum.headers["cache-control"].startswith("no-store")
 
