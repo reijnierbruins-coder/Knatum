@@ -18,6 +18,8 @@ repo: https://github.com/reijnierbruins-coder/Knatum
 support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 8080
 path: ""
+defaultUsername: "admin"
+deterministicPassword: true
 widgets:
   - id: "stats"
     type: "four-stats"
@@ -57,9 +59,9 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.17 removes the app-wide credential prompt. The generated DATUM admin
-  credentials are shown only when Knettermans Datum is opened from the Knatum dock,
-  followed by DATUM’s native HTTP Digest login.
+  Version 0.1.17 restores DATUM’s original Umbrel credential contract: username admin
+  and the deterministic app password. The same APP_PASSWORD is written into DATUM’s
+  admin_password setting and shown when Knettermans Datum is opened in Knatum.
 
 backupIgnore:
   - data/knots/blocks
