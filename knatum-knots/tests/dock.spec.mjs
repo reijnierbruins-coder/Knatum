@@ -2,7 +2,8 @@ import { chromium } from 'playwright'
 const baseUrl = process.env.KNATUM_TEST_URL || 'http://127.0.0.1:8080'
 const browser = await chromium.launch({headless: true, args: ['--no-sandbox']})
 try {
-  const page = await browser.newPage()
+  const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
+  const page = await context.newPage()
   const browserErrors = []
   page.on('response', response => { if (response.status() >= 400) browserErrors.push('HTTP ' + response.status() + ' ' + response.url()) })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
@@ -10,7 +11,7 @@ try {
   page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()) })
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded', timeout: 60000})
   const checkDockLinks = async () => {
-    for (const [href, label] of [['/datum/', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
+    for (const [href, label] of [['/datum/open', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
       const link = page.locator('a[href="' + href + '"]')
       await link.waitFor({state: 'visible', timeout: 30000})
       if ((await link.getAttribute('aria-label')) !== label) throw new Error('Wrong accessible label for ' + href)
@@ -35,6 +36,13 @@ try {
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
   await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
+  for (const [hash, heading] of [['#wallet-generator', 'Wallet Generator'], ['#watch', 'Watch-only wallet'], ['#signer', 'Offline signer handoff'], ['#security', 'Keys stay off the server.']]) {
+    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'domcontentloaded'})
+    await page.locator('.panel.active').waitFor({state: 'visible'})
+    if (await page.locator('.panel:visible').count() !== 1) throw new Error('More than one wallet section is visible for ' + hash)
+    await page.getByRole('heading', {name: heading}).waitFor({state: 'visible'})
+  }
+  await page.goto(baseUrl + '/wallet#wallet-generator', {waitUntil: 'domcontentloaded'})
   await page.getByText('air-gapped device', {exact: false}).waitFor({state: 'visible'})
   await page.getByRole('button', {name: 'Generate 21-word wallet'}).click()
   try {

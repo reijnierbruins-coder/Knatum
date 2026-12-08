@@ -114,16 +114,12 @@ async def security_headers(request: Request, call_next):
 
 
 
-def add_knatum_return_link(html: str, request_login: bool = False) -> str:
-    """Add Knatum navigation and trigger DATUM's own Digest login on first open."""
+def add_knatum_return_link(html: str) -> str:
+    """Add a small return link without changing DATUM's native authentication flow."""
     if 'id="knatum-return-nav"' in html:
         return html
     stylesheet = '<link rel="stylesheet" href="/knatum-assets/nav.css">'
     nav = '<nav id="knatum-return-nav" aria-label="Knatum navigation"><a href="/" target="_top">← Back to Knatum</a></nav>'
-    if request_login:
-        # /clients is protected by DATUM's native HTTP Digest authentication.
-        # Loading it in a hidden frame triggers the browser's normal credential prompt.
-        nav += '<iframe id="knatum-datum-auth-challenge" title="DATUM admin authentication" src="/datum/clients" aria-hidden="true" tabindex="-1" style="display:none!important;width:0;height:0;border:0"></iframe>'
     if re.search(r"</head\s*>", html, flags=re.IGNORECASE):
         html = re.sub(r"</head\s*>", stylesheet + "</head>", html, count=1, flags=re.IGNORECASE)
     elif re.search(r"<html\b[^>]*>", html, flags=re.IGNORECASE):
@@ -147,6 +143,7 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
         r"""(?P<lead>["'`(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
+
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
@@ -183,7 +180,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
         if is_html and prefix == "/datum":
-            decoded = add_knatum_return_link(decoded, request_login=not path.strip("/"))
+            decoded = add_knatum_return_link(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
@@ -304,6 +301,27 @@ async def datum_root(request: Request):
         same_origin(request)
     return RedirectResponse("/datum/", status_code=307)
 
+
+
+@app.get("/datum/open")
+async def datum_open():
+    """Start DATUM authentication as a top-level request when the user clicks Datum."""
+    return RedirectResponse("/clients", status_code=303)
+
+
+@app.get("/clients")
+async def datum_login_challenge(request: Request):
+    """Proxy DATUM's protected endpoint at the same browser-visible path.
+
+    HTTP Digest hashes the request URI. Keeping /clients unchanged on both sides
+    lets the browser's native challenge response validate at upstream DATUM.
+    """
+    response = await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
+    if response.status_code == 401:
+        return response
+    if 200 <= response.status_code < 300:
+        return RedirectResponse("/datum/", status_code=303)
+    return response
 
 @app.api_route("/datum/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_proxy(path: str, request: Request):

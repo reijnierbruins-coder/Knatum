@@ -36,7 +36,7 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     assert 'href="/wallet#watch"' in html
     assert 'href="/wallet#signer"' in html
     assert 'href="/"' in html
-    assert 'href="/datum/"' in html
+    assert 'href="/datum/open"' in html
     assert "<iframe" not in html
     app_js = (static / "app.js").read_text()
     assert 'activateTab("watch")' in app_js
@@ -169,12 +169,13 @@ def test_manifest_exposes_generated_datum_admin_credentials():
     assert 'if .api.admin_password == "umbrel"' in hook
 
 
-def test_datum_login_challenge_is_requested_when_dashboard_opens(monkeypatch):
+def test_datum_digest_prompt_only_starts_from_datum_navigation(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
 
     requested = []
+    forwarded_authorization = []
 
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs): pass
@@ -182,24 +183,45 @@ def test_datum_login_challenge_is_requested_when_dashboard_opens(monkeypatch):
         async def __aexit__(self, *args): return False
         async def request(self, method, url, **kwargs):
             requested.append(url)
+            auth = kwargs.get("headers", {}).get("authorization", "")
             if url.endswith("/clients"):
-                return httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="DATUM Gateway", nonce="test", qop="auth", algorithm=SHA-256'},
-                                      content="This action requires admin access.",
-                                      request=httpx.Request(method, url))
+                forwarded_authorization.append(auth)
+                if 'uri="/clients"' not in auth:
+                    return httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="DATUM Gateway", nonce="test", qop="auth", algorithm=SHA-256'},
+                                          content="This action requires admin access.",
+                                          request=httpx.Request(method, url))
+                return httpx.Response(200, content='{"authenticated":true}', request=httpx.Request(method, url))
             body = '<!doctype html><html><head><title>DATUM</title></head><body><main>DATUM status</main></body></html>'
             return httpx.Response(200, headers={"content-type":"text/html"}, content=body,
                                   request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
     with TestClient(main.app) as client:
+        root = client.get("/")
+        assert root.status_code == 200
+        assert all(not url.endswith("/clients") for url in requested)
+
         home = client.get("/datum/")
         assert home.status_code == 200
-        assert 'id="knatum-datum-auth-challenge"' in home.text
-        assert 'src="/datum/clients"' in home.text
-        challenge = client.get("/datum/clients")
+        assert 'id="knatum-return-nav"' in home.text
+        assert "knatum-datum-auth-challenge" not in home.text
+        assert "<iframe" not in home.text
+
+        open_datum = client.get("/datum/open", follow_redirects=False)
+        assert open_datum.status_code == 303
+        assert open_datum.headers["location"] == "/clients"
+
+        challenge = client.get("/clients", follow_redirects=False)
         assert challenge.status_code == 401
         assert challenge.headers["www-authenticate"].startswith("Digest")
-        assert requested == [main.DATUM_DASHBOARD_URL + "/", main.DATUM_DASHBOARD_URL + "/clients"]
+
+        digest = ('Digest username="admin", realm="DATUM Gateway", nonce="test", '
+                  'uri="/clients", response="abc", qop=auth, nc=00000001, cnonce="xyz"')
+        authenticated = client.get("/clients", headers={"Authorization": digest}, follow_redirects=False)
+        assert authenticated.status_code == 303
+        assert authenticated.headers["location"] == "/datum/"
+        assert forwarded_authorization[-1] == digest
+        assert requested[-2:] == [main.DATUM_DASHBOARD_URL + "/clients", main.DATUM_DASHBOARD_URL + "/clients"]
 
 
 def test_wallet_generator_and_camera_qr_features_are_present():
@@ -208,6 +230,10 @@ def test_wallet_generator_and_camera_qr_features_are_present():
     html = (static / "index.html").read_text()
     script = (static / "wallet-features.js").read_text()
     assert 'id="wallet-generator"' in html
+    css = (static / "styles.css").read_text()
+    assert ".panel{display:none}.panel.active{display:block}" in css
+    assert ":root{color-scheme:dark" in css
+    assert "[object Object]" not in css
     assert 'alt="Knettermans Wallet Generator"' in html
     assert "21-word BIP39" in html
     assert "air-gapped device" in html

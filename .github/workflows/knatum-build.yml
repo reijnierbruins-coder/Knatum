@@ -133,11 +133,13 @@ jobs:
           assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
           assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/"' in index_html
+          assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/open"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
           assert "add_knatum_return_link" in main_py and "rewrite_datum_root_paths" in main_py
+          assert 'async def datum_open' in main_py and '@app.get("/clients")' in main_py
+          assert 'knatum-datum-auth-challenge' not in main_py
           assert "deterministicPassword" in manifest_path.read_text() and 'defaultUsername: "admin"' in manifest_path.read_text()
           assert "setDashboardLinks" not in app_js
           assert "add_knatum_bottom_nav_loader" not in main_py and "knatum-global-nav" not in main_py
@@ -252,7 +254,7 @@ jobs:
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           git -C upstream diff --check
-          grep -Fq "href='/datum/'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/datum/open'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
@@ -387,7 +389,8 @@ jobs:
           fi
           cat /tmp/knots-rpc.json
           docker run -d --name datum-stub --network knatum-ci \
-            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.html:/usr/share/nginx/html/index.html:ro" nginx:alpine
+            -v "$GITHUB_WORKSPACE/knatum-knots/tests/datum-stub.py:/tests/datum-stub.py:ro" \
+            python:3.12-alpine python /tests/datum-stub.py
           docker build -t knatum-web-ci ./knatum-web
           docker run -d --name knatum-web --network knatum-ci -p 8080:8080 \
             -e KNOTS_DASHBOARD_URL=http://knots:3000 \
