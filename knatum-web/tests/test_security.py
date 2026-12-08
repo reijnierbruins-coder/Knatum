@@ -138,15 +138,15 @@ def test_datum_proxy_keeps_dashboard_pages_and_adds_return_link(monkeypatch):
         assert home.status_code == 200
         assert 'id="knatum-return-nav"' in home.text
         assert 'href="/" target="_top">← Back to Knatum</a>' in home.text
-        assert 'href="/datum/config"' in home.text
+        assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
 
         script = client.get("/datum/assets/app.js")
         assert script.status_code == 200
         assert 'fetch("/datum/api/config")' in script.text
-        assert 'window.location.href="/datum/config"' in script.text
+        assert 'window.location.href="/config"' in script.text
 
-        config = client.get("/datum/config")
+        config = client.get("/config")
         assert config.status_code == 200
         assert "DATUM CONFIG PAGE" in config.text
         assert requested == [
