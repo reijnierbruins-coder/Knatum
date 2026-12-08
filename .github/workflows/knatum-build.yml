@@ -137,7 +137,7 @@ jobs:
           assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
           assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert "<iframe" not in index_html and 'href="/"' in index_html and 'href="/datum/open"' in index_html
+          assert '<iframe title="Knettermans Datum" src="/datum/open"' in index_html and 'href="/" target="_top"' in index_html and 'href="#datum"' in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
@@ -226,7 +226,7 @@ jobs:
           test -s /tmp/knatum-health.json
           cat /tmp/knatum-health.json
           curl -fsS http://127.0.0.1:8080/wallet | grep -q "Knatum"
-          curl -fsS http://127.0.0.1:8080/knatum-assets/nav.css >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/styles.css >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/knots.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
@@ -263,7 +263,7 @@ jobs:
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
           cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           git -C upstream diff --check
-          grep -Fq "href='/datum/open'" upstream/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#datum'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
