@@ -66,7 +66,7 @@ def test_security_copy_watch_only_icon_and_scroll_to_top_behavior():
     assert 'window.addEventListener("pageshow",scrollWorkspaceToTop)' in script
     assert 'datumFrame.addEventListener("load",resetDatumFrame)' in script
     assert 'datumFrame.contentDocument?.readyState==="complete"' in script
-    assert 'window.addEventListener("popstate",activateFromHash)' in script
+    assert 'window.addEventListener("popstate",activateFromLocation)' in script
 
 def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     import httpx
