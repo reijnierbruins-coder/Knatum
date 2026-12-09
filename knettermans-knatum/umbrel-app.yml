@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.27"
+version: "0.1.28"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,9 +59,9 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.27 keeps the user in Knatum while DATUM restarts after a successful
-  configuration save, then returns automatically to the DATUM status dashboard.
-  It preserves DATUM validation errors and leaves Knots running.
+  Version 0.1.28 serves the existing Knettermans Knots pictogram as Knatum's
+  browser-tab favicon and keeps the release image tags aligned with the app
+  version. It retains the DATUM configuration-save and restart recovery fixes.
 
 backupIgnore:
   - data/knots/blocks

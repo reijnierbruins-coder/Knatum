@@ -678,3 +678,18 @@ def test_datum_restart_detection_requires_native_success_template():
     assert is_datum_restart_response(Response(
         content="<h2>Changes Successful</h2>", status_code=200, media_type="text/html"
     )) is False
+
+
+def test_knatum_browser_favicon_uses_existing_knots_pictogram():
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    assert '<link rel="icon" type="image/jpeg" href="/favicon.ico?v=0.1.28">' in html
+    with TestClient(app) as client:
+        response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/jpeg")
+    assert response.content == (static / "logos" / "knots.jpg").read_bytes()
