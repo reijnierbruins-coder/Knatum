@@ -92,7 +92,8 @@ try {
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
   await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
   for (const [hash, heading] of [['#wallet-generator', 'Wallet Generator'], ['#watch', 'Watch-only wallet'], ['#signer', 'Offline signer handoff'], ['#security', 'Keys stay off the server.']]) {
-    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'domcontentloaded'})
+    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'load'})
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.locator('.panel.active').waitFor({state: 'visible'})
     if (await page.locator('.panel:visible').count() !== 1) throw new Error('More than one wallet section is visible for ' + hash)
     await page.getByRole('heading', {name: heading}).waitFor({state: 'visible'})
