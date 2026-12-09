@@ -244,9 +244,17 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
 
 def rewrite_datum_miner_endpoint_label(content: str) -> str:
     """Normalize DATUM's miner endpoint heading to Knatum's requested wording."""
-    return re.sub(
-        r"Point\\s+Your\\s+Miner\\s+At\\s*:",
+    content = re.sub(
+        r"Point\s+Your\s+Miner\s+At\s*:",
         "Point your miner at:",
+        content,
+        flags=re.IGNORECASE,
+    )
+    # DATUM listens inside the container on 23338; Umbrel publishes 24338.
+    # Only rewrite the advertised Stratum URL, not internal service traffic.
+    return re.sub(
+        r"(stratum\\+tcp://[A-Za-z0-9.-]+):23338\\b",
+        r"\\1:24338",
         content,
         flags=re.IGNORECASE,
     )
