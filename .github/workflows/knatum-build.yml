@@ -46,7 +46,7 @@ jobs:
           store_path = Path("umbrel-app-store.yml")
           store = yaml.safe_load(store_path.read_text())
           assert store["id"] == "knettermans"
-          manifest_path = Path("knettermans-knatum/umbrel-app.yml")
+          manifest_path = Path("knettermans-knettermans-knatum/umbrel-app.yml")
           compose_path = Path("knettermans-knatum/docker-compose.yml")
           assert manifest_path.is_file(), "Umbrel app must be at the store root"
           assert compose_path.is_file(), "Compose file missing from root app directory"
@@ -194,7 +194,7 @@ jobs:
         id: release
         if: github.event_name != 'pull_request'
         run: |
-          VERSION="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
+          VERSION="$(grep '^version:' knettermans-knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
           IMAGE_VERSION="$(grep -m1 'image: ghcr.io/reijnierbruins-coder/knatum:' knettermans-knatum/docker-compose.yml | awk -F'knatum:' '{print $2}')"
           test -n "$VERSION"
           test "$VERSION" = "$IMAGE_VERSION" || { echo "Manifest version $VERSION does not match Compose image tag $IMAGE_VERSION"; exit 1; }
@@ -282,7 +282,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
+          version="$(grep '^version:' knettermans-knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
           test -n "$version"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             release_tag="pr-${{ github.event.number }}"
