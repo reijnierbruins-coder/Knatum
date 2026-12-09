@@ -76,22 +76,75 @@ function setupTabs(){
  if(datumFrame){const resetDatumFrame=()=>{try{const frameWindow=datumFrame.contentWindow;frameWindow.history.scrollRestoration="manual";frameWindow.scrollTo(0,0);}catch{}};datumFrame.addEventListener("load",resetDatumFrame);if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();}
  activateFromLocation();
 }
-function buildBranchScan(branch,rangeEnd,unspents){const addresses=Array.from({length:rangeEnd+1},(_,index)=>({...derive(branch,index),history:[],unspent:[]}));for(const u of unspents.filter(item=>item.branch===branch)){const address=addresses[u.index];if(address)address.unspent.push({tx_hash:u.txid,tx_pos:u.vout,value:u.value_sats,height:u.height,confirmations:u.confirmations,coinbase:u.coinbase,scriptPubKey:u.script_pub_key});}const used=addresses.filter(address=>address.unspent.length);return {addresses,lastUsed:used.length?Math.max(...used.map(address=>address.index)):-1,transactions:{}};}
 function renderWallet(){
- const receive=scanData.branches[0],change=scanData.branches[1];
- const used=[...receive.addresses,...change.addresses].filter(a=>a.unspent.length);
- const next=derive(0,receive.lastUsed+1);
+ const used=(scanData.used_addresses||[]).map(item=>({...derive(item.branch,item.index),...item}));
+ const next=derive(0,scanData.next_receive_index);
  const list=$("addresses");list.innerHTML="";list.classList.remove("empty");
- [...used.slice(-12),next].forEach(a=>{const row=document.createElement("div");row.className="address-row";const left=document.createElement("div");const small=document.createElement("small");small.textContent=(a.branch===0?"Receive":"Change")+" · index "+a.index+(a===next?" · next":"");const code=document.createElement("code");code.textContent=a.address;left.append(small,code);const copy=document.createElement("button");copy.className="secondary";copy.textContent="Copy";copy.addEventListener("click",()=>navigator.clipboard.writeText(a.address).then(()=>toast("Address copied")));const qr=document.createElement("button");qr.className="secondary";qr.textContent="QR";qr.addEventListener("click",()=>window.KnatumQr?.showStaticQr(a.address,"Receiving address QR"));row.append(left,copy,qr);list.append(row);});
- const utxos=[];
- for(const branch of [0,1])for(const a of scanData.branches[branch].addresses)for(const u of a.unspent){const conf=Number(u.confirmations)||0;const maturity=u.coinbase?(Number(u.height)<979920?6480:25920):1;utxos.push({txid:u.tx_hash,vout:Number(u.tx_pos),value:Number(u.value),height:Number(u.height),confirmations:conf,coinbase:u.coinbase,mature:conf>=maturity,address:a.address,branch:a.branch,index:a.index,script:Buffer.from(u.scriptPubKey,"hex"),pubkey:a.pubkey});}
- scanData.utxos=utxos;const confirmed=utxos.filter(u=>u.confirmations>0&&u.mature).reduce((sum,u)=>sum+u.value,0);
- $("balance").textContent=xbtFromSats(confirmed)+" XBT";$("utxo-count").textContent=String(utxos.length);$("history-count").textContent="RPC only";
- const historyBox=$("history");historyBox.innerHTML="";historyBox.classList.add("empty");historyBox.textContent="Knots RPC provides the current UTXO set, not complete address transaction history. No external indexer is used.";
- const ul=$("utxos");ul.innerHTML="";ul.classList.toggle("empty",utxos.length===0);if(!utxos.length)ul.textContent="No unspent outputs found.";utxos.forEach((u,i)=>{const row=document.createElement("label");row.className="utxo-row";const left=document.createElement("span");const cb=document.createElement("input");cb.type="checkbox";cb.className="utxo-select";cb.checked=u.confirmations>0&&u.mature;cb.dataset.index=String(i);const info=document.createElement("span");const amount=document.createElement("strong");amount.textContent=xbtFromSats(u.value)+" XBT";const meta=document.createElement("small");meta.textContent=u.txid.slice(0,16)+"…:"+u.vout+" · "+u.confirmations+" confirmations"+(u.coinbase&&!u.mature?" · immature coinbase":"");info.append(amount,meta);left.append(cb,info);row.append(left);ul.append(row);});
- $("create-psbt").disabled=utxos.length===0;setStatus("Knots RPC wallet scan complete.");
+ [...used.filter(a=>a.branch===0).slice(-12),...used.filter(a=>a.branch===1).slice(-12),next].forEach(a=>{
+  const row=document.createElement("div");row.className="address-row";const left=document.createElement("div");
+  const small=document.createElement("small");small.textContent=(a.branch===0?"Receive":"Change")+" · index "+a.index+(a===next?" · next":" · used");
+  const code=document.createElement("code");code.textContent=a.address;left.append(small,code);
+  const copy=document.createElement("button");copy.className="secondary";copy.textContent="Copy";copy.addEventListener("click",()=>navigator.clipboard.writeText(a.address).then(()=>toast("Address copied")));
+  const qr=document.createElement("button");qr.className="secondary";qr.textContent="QR";qr.addEventListener("click",()=>window.KnatumQr?.showStaticQr(a.address,"Wallet address QR"));row.append(left,copy,qr);list.append(row);
+ });
+ const utxos=(scanData.unspents||[]).map(u=>{
+  const branch=Number(u.branch),index=Number(u.index),derived=derive(branch,index);
+  return {...u,txid:u.txid,vout:Number(u.vout),value:Number(u.value_sats),script:Buffer.from(u.script_pub_key||"","hex"),pubkey:derived.pubkey,branch,index,address:u.address,coinbase:Boolean(u.coinbase),mature:!u.coinbase||Number(u.confirmations)>=((Number(u.height)<979920)?6480:25920)};
+ });
+ scanData.utxos=utxos;
+ const balances=scanData.balances||{};
+ $("balance").textContent=String(balances.confirmed||"0.00000000")+" XBT";
+ $("utxo-count").textContent=String(utxos.length);
+ $("history-count").textContent=String((scanData.transactions||[]).length);
+ const summary=$("wallet-summary");
+ let extra=summary.querySelector(".wallet-extra-balances");
+ if(!extra){extra=document.createElement("div");extra.className="wallet-extra-balances";summary.append(extra);}
+ extra.innerHTML="";
+ for(const [label,value] of [["Pending",balances.pending],["Immature",balances.immature]]){
+  const cell=document.createElement("div"),small=document.createElement("small"),strong=document.createElement("strong");
+  small.textContent=label+" balance";strong.textContent=String(value||"0.00000000")+" XBT";cell.append(small,strong);extra.append(cell);
+ }
+ summary.classList.remove("hidden");
+ const historyBox=$("history");historyBox.innerHTML="";historyBox.classList.toggle("empty",!scanData.transactions?.length);
+ if(!scanData.transactions?.length)historyBox.textContent="No wallet transactions returned by Knots.";
+ const txs=[...(scanData.transactions||[])].sort((a,b)=>Number(b.blocktime||b.time||0)-Number(a.blocktime||a.time||0));
+ for(const tx of txs){
+  const row=document.createElement("div");row.className="history-row";
+  const title=document.createElement("strong");title.textContent=(tx.category||"transaction").toUpperCase()+" · "+String(tx.amount??"0")+" XBT";
+  const meta=document.createElement("small");meta.textContent=(tx.confirmations>0?tx.confirmations+" confirmations":"Unconfirmed")+" · "+(tx.time?new Date(Number(tx.time)*1000).toLocaleString():"time unavailable");
+  const addr=document.createElement("small");addr.textContent=tx.address||"";
+  const id=document.createElement("code");id.textContent=tx.txid||"";
+  row.append(title,meta,addr,id);historyBox.append(row);
+ }
+ const ul=$("utxos");ul.innerHTML="";ul.classList.toggle("empty",utxos.length===0);
+ if(!utxos.length)ul.textContent="No unspent outputs found.";
+ utxos.forEach((u,i)=>{
+  const row=document.createElement("label");row.className="utxo-row";const left=document.createElement("span");
+  const cb=document.createElement("input");cb.type="checkbox";cb.className="utxo-select";cb.checked=Boolean(u.spendable&&u.safe&&u.confirmations>0&&u.mature);cb.dataset.index=String(i);
+  const info=document.createElement("span"),amount=document.createElement("strong"),meta=document.createElement("small");
+  amount.textContent=xbtFromSats(u.value)+" XBT";meta.textContent=u.txid.slice(0,16)+"…:"+u.vout+" · "+u.confirmations+" confirmations · "+(u.address||"")+(u.coinbase&&!u.mature?" · IMMATURE COINBASE":"");
+  info.append(amount,meta);left.append(cb,info);row.append(left);ul.append(row);
+ });
+ $("create-psbt").disabled=!utxos.some(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);
+ setStatus("Android-style Knots descriptor wallet scan complete.");
 }
-async function scanWallet(){try{const xpub=$("xpub").value.trim(),fp=$("fingerprint").value.trim();if(!xpub||!fp)throw new Error("Enter the account xpub and master fingerprint.");fingerprintBytes(fp);account=bip32.fromBase58(xpub,network);if(!account.isNeutered())throw new Error("Import a public account xpub, never an xprv.");if(account.depth!==3||account.index!==0x80000000)throw new Error("Expected a BIP84 account xpub at m/84'/0'/0'.");$("scan-wallet").disabled=true;$("scan-status").textContent="Scanning the installed Knettermans Knots UTXO set through RPC…";const tip=await getNodeStatus();if(!tip)throw new Error("Knettermans Knots RPC is unavailable.");const rangeEnd=999;const result=await postJson("/knatum-api/wallet/scan",{account_xpub:xpub,fingerprint:fp,range_end:rangeEnd});const branches={0:buildBranchScan(0,rangeEnd,result.unspents),1:buildBranchScan(1,rangeEnd,result.unspents)};scanData={branches,transactions:{},tip:result.height,fp,historyAvailable:false};renderWallet();$("scan-status").textContent="Knots RPC scan complete: receive and change indexes 0–"+rangeEnd+". Complete spent-transaction history requires a separate indexer and is not included.";toast("Watch-only wallet scanned through Knettermans Knots RPC.");}catch(e){$("scan-status").textContent=e.message;toast(e.message);}finally{$("scan-wallet").disabled=false;}}
+async function scanWallet(){
+ try{
+  const xpub=$("xpub").value.trim(),fp=$("fingerprint").value.trim();
+  if(!xpub||!fp)throw new Error("Enter the account xpub and master fingerprint.");
+  fingerprintBytes(fp);account=bip32.fromBase58(xpub,network);
+  if(!account.isNeutered())throw new Error("Import a public account xpub, never an xprv.");
+  if(account.depth!==3||account.index!==0x80000000)throw new Error("Expected a BIP84 account xpub at m/84'/0'/0'.");
+  $("scan-wallet").disabled=true;$("scan-status").textContent="Importing watch-only descriptors and rescanning the retained Knots blockchain. This can take some time…";
+  const tip=await getNodeStatus();if(!tip)throw new Error("Knettermans Knots RPC is unavailable.");
+  const result=await postJson("/knatum-api/wallet/scan",{account_xpub:xpub,fingerprint:fp,range_end:5000});
+  scanData={...result,fp,tip:result.height,historyAvailable:true};
+  renderWallet();
+  $("scan-status").textContent="Descriptor wallet scan complete. "+result.history_count+" wallet transactions; "+result.used_addresses.length+" used addresses. "+(result.prune_height>0?"WARNING: pruned node; history before block "+result.prune_height+" may be unavailable.":"Archival node: scan began at genesis.");
+  toast("Watch-only wallet scanned using the Android descriptor-wallet workflow.");
+ }catch(e){$("scan-status").textContent=e.message;toast(e.message);}
+ finally{$("scan-wallet").disabled=false;}
+}
 function createPsbt(){try{if(!scanData||!account)throw new Error("Scan a wallet first.");const recipient=$("recipient").value.trim(),amount=satsFromXbt($("amount").value),feeRate=Number($("fee-rate").value);if(!recipient||amount<=0||!Number.isFinite(feeRate)||feeRate<=0||feeRate>1000000)throw new Error("Enter a valid recipient, amount and fee rate.");const dest=bitcoin.address.toOutputScript(recipient,network);const chosen=[...document.querySelectorAll(".utxo-select:checked")].map(cb=>scanData.utxos[Number(cb.dataset.index)]);const candidates=(chosen.length?chosen.filter(u=>u.confirmations>0&&u.mature):scanData.utxos.filter(u=>u.confirmations>0&&u.mature)).sort((a,b)=>b.value-a.value);if(chosen.length&&candidates.length!==chosen.length)throw new Error("Unconfirmed or immature coinbase outputs cannot be spent.");if(!candidates.length)throw new Error("No confirmed, mature UTXOs are selected.");const selected=[];let total=0,fee=0;for(const u of candidates){selected.push(u);total+=u.value;fee=Math.ceil((10+68*selected.length+31*2)*feeRate);if(total>=amount+fee)break;}if(total<amount+fee)throw new Error("Insufficient selected funds for amount and estimated fee.");let change=total-amount-fee;if(change<546){fee+=change;change=0;}const changeIndex=scanData.branches[1].lastUsed+1;const changeAddress=derive(1,changeIndex);const psbt=new bitcoin.Psbt({network});const fp=fingerprintBytes(scanData.fp);for(const u of selected){const child=account.derive(u.branch).derive(u.index);const pay=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});if(!pay.output.equals(u.script))throw new Error("UTXO script does not match the imported account xpub.");psbt.addInput({hash:u.txid,index:u.vout,sequence:0xfffffffd,witnessUtxo:{script:u.script,value:u.value},bip32Derivation:[{masterFingerprint:fp,pubkey:child.publicKey,path:"m/84'/0'/0'/"+u.branch+"/"+u.index}],sighashType:0x21});}psbt.addOutput({script:dest,value:amount});if(change>0){const child=account.derive(1).derive(changeIndex);psbt.addOutput({script:changeAddress.script,value:change,bip32Derivation:[{masterFingerprint:fp,pubkey:child.publicKey,path:changeAddress.path}]});}
 const b64=psbt.toBase64();unsignedBinary=psbt.toBuffer();$("unsigned-psbt").value=b64;$("download-unsigned").disabled=false;$("show-unsigned-qr").disabled=false;$("unsigned-preview").textContent=JSON.stringify({input_count:selected.length,recipient,amount_sats:amount,amount_xbt:xbtFromSats(amount),fee_sats:fee,fee_rate_sat_vb:feeRate,change_sats:change,change_address:change?changeAddress.address:null,sighash:"Unified SIGHASH_ALL (0x21)",selected:selected.map(u=>({txid:u.txid,vout:u.vout,value_sats:u.value}))},null,2);toast("Unsigned PSBT created. Transfer it to the Android Offline Signer.");}catch(e){toast(e.message);}}
 function downloadText(text,name){const url=URL.createObjectURL(new Blob([text],{type:"text/plain"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}function downloadBytes(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
