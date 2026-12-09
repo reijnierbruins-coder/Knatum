@@ -58,7 +58,9 @@ def test_security_copy_watch_only_icon_and_scroll_to_top_behavior():
     assert html.count("/knatum-assets/logos/watch-only.svg") == 2
     assert "viewBox=\"0 0 256 256\"" in icon
     assert "scrollRestoration=\"manual\"" in script
-    assert "window.scrollTo(0,0)" in script
+    assert "window.scrollTo({top:0,left:0,behavior:\"instant\"})" in script
+    assert "requestAnimationFrame(()=>requestAnimationFrame(reset))" in script
+    assert "document.documentElement.scrollTop=0" in script and "document.body.scrollTop=0" in script
     assert 'window.addEventListener("pageshow",scrollWorkspaceToTop)' in script
     assert 'datumFrame.addEventListener("load",resetDatumFrame)' in script
     assert 'datumFrame.contentDocument?.readyState==="complete"' in script
