@@ -21,6 +21,9 @@ try {
     }
   }
   await checkDockLinks()
+  const dockOutline = page.locator('[data-knatum-dock-outline="true"]')
+  const dockOutlineHeight = await dockOutline.evaluate(element => element.getBoundingClientRect().height)
+  if (dockOutlineHeight < 36 || dockOutlineHeight > 44) throw new Error('Knatum dock outline should retain its compact original height; got ' + dockOutlineHeight + 'px')
   for (const href of ['/knatum-assets/logos/datum.jpg', '/knatum-assets/logos/watch-only.webp', '/knatum-assets/logos/offline-signer.webp', '/knatum-assets/logos/wallet-generator.webp']) {
     const response = await page.request.get(new URL(href, baseUrl).toString())
     if (!response.ok()) throw new Error('Dock logo failed to load: ' + href)
@@ -62,6 +65,10 @@ try {
     if (stylesheet !== '/datum/assets/style.css') throw new Error('DATUM ' + pageName + ' stylesheet path was not rewritten: ' + stylesheet)
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
+  const rentedRigLabel = datumFrame.locator('label[for="stratum_vardiff_below_pool_min"]')
+  await rentedRigLabel.waitFor({state: 'visible'})
+  const rentedRigLabelText = await rentedRigLabel.evaluate(element => element.innerText)
+  if (!rentedRigLabelText.includes('minimum difficulty\n(work stays committed at the minimum; recommended for rented rigs)')) throw new Error('DATUM rented-rig explanation must begin on a new line: ' + JSON.stringify(rentedRigLabelText))
 
   // The same browser credentials and native page layout must work across every DATUM admin page and action.
   await datumFramePage.goto(new URL('/clients', baseUrl).toString())
