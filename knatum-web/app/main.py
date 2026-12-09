@@ -793,10 +793,27 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         derived = rpc("deriveaddresses", [raw, [0, 4999]])
         for index, address in enumerate(derived):
             address_map[address] = {"branch": branch, "index": index}
-    used = [{"address": address, **address_map[address]} for address in used_addresses if address in address_map]
+    # Match wallet_engine.find_next_indices exactly: discover sequentially from
+    # index zero and stop each branch after 75 consecutive unused addresses.
+    used = []
     last = {0: -1, 1: -1}
-    for item in used:
-        last[item["branch"]] = max(last[item["branch"]], item["index"])
+    for branch in (0, 1):
+        gap = 0
+        for index in range(5000):
+            address = next((candidate for candidate, meta in address_map.items()
+                            if meta["branch"] == branch and meta["index"] == index), None)
+            if address is None:
+                raise HTTPException(status_code=502, detail="Knots address derivation returned an incomplete descriptor range.")
+            if address in used_addresses:
+                used.append({"address": address, "branch": branch, "index": index})
+                last[branch] = index
+                gap = 0
+            else:
+                gap += 1
+            if gap >= 75:
+                break
+        if gap < 75:
+            raise HTTPException(status_code=400, detail="Wallet address use exceeds the current 5000-address scan range.")
     next_receive, next_change = last[0] + 1, last[1] + 1
     if next_receive >= 5000 or next_change >= 5000:
         raise HTTPException(status_code=400, detail="Address discovery reached the imported descriptor range; extend the wallet range before continuing.")
