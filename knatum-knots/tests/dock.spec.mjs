@@ -95,16 +95,35 @@ try {
   const rentedRigLabelText = await rentedRigLabel.evaluate(element => element.innerText)
   if (!rentedRigLabelText.includes('minimum difficulty\n(work stays committed at the minimum; recommended for rented rigs)')) throw new Error('DATUM rented-rig explanation must begin on a new line: ' + JSON.stringify(rentedRigLabelText))
 
-  // Submit the real DATUM form through the embedded proxy. The fixture accepts
-  // the write only when DATUM's own hidden CSRF token and Digest auth survive.
+  // An address-only change is saved without restarting the Gateway.
+  const addressPost = datumFramePage.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
+  const addressReload = datumFramePage.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
   await datumFrame.getByRole('button', {name: 'Save'}).click()
-  await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
-  await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
-  await datumFrame.getByRole('button', {name: 'Continue'}).click()
-  await datumFramePage.waitForURL(url => url.pathname === '/config', {timeout: 30000})
+  await Promise.all([addressPost, addressReload])
   const savedAddress = await datumFrame.locator('#mining_pool_address').inputValue()
   if (savedAddress !== 'bc1qtestpayoutaddress') throw new Error('DATUM native save did not persist the submitted payout address: ' + savedAddress)
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration after save')
+
+  // Changing the pool host is a native restart-triggering setting. DATUM's
+  // original restart page and Continue form must pass through unchanged.
+  await datumFrame.locator('#datum_pool_host').fill('pool.example')
+  const restartPost = datumFramePage.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
+  await datumFrame.getByRole('button', {name: 'Save'}).click()
+  await restartPost
+  await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
+  await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
+  await datumFrame.getByRole('button', {name: 'Continue'}).click()
+  const restartedConfig = datumFramePage.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
+  await restartedConfig
+  const savedPoolHost = await datumFrame.locator('#datum_pool_host').inputValue()
+  if (savedPoolHost !== 'pool.example') throw new Error('DATUM restart did not reload the saved pool host: ' + savedPoolHost)
+  if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== 'bc1qtestpayoutaddress') {
+    throw new Error('DATUM restart did not preserve the saved payout address')
+  }
 
   // The same browser credentials and native page layout must work across every DATUM admin page and action.
   await datumFramePage.goto(new URL('/clients', baseUrl).toString())
