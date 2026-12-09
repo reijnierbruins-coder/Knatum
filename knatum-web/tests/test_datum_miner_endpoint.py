@@ -10,6 +10,6 @@ def test_datum_miner_endpoint_heading_uses_requested_wording():
 
 def test_datum_miner_endpoint_heading_is_case_insensitive():
     source = '<div>POINT YOUR MINER AT: stratum+tcp://10.0.0.8:23338</div>'
-    assert main.rewrite_datum_miner_endpoint_label(source) == (
+    assert rewrite_datum_miner_endpoint_label(source) == (
         '<div>Point your miner at: stratum+tcp://10.0.0.8:24338</div>'
     )
