@@ -175,6 +175,16 @@ class WalletScan(BaseModel):
     range_end: int = Field(default=5000, ge=75, le=5000)
 
 
+class WalletPsbtRequest(BaseModel):
+    account_xpub: str = Field(min_length=100, max_length=120)
+    fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
+    destination: str = Field(min_length=14, max_length=128)
+    amount_sats: int = Field(gt=0, le=21_000_000 * 100_000_000)
+    fee_rate_sat_vb: Decimal = Field(gt=Decimal("0"), le=Decimal("1000000"))
+    change_index: int = Field(ge=0, lt=5000)
+    selected_outpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=1000)
+
+
 class FinalizeRequest(BaseModel):
     psbt: str = Field(min_length=20, max_length=2_000_000)
 
@@ -862,6 +872,71 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         "transactions": transactions, "unspents": unspents, "transaction_times": tx_times,
         "wallet_info": wallet_info, "history_available": True, "history_count": len(transactions),
     }
+
+@app.post("/knatum-api/wallet/create-psbt")
+def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
+    """Create a Knots-funded PSBT through the same descriptor wallet as Android."""
+    same_origin(request)
+    xpub = body.account_xpub.strip()
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not xpub.startswith("xpub") or len(xpub) != 111 or any(char not in alphabet for char in xpub):
+        raise HTTPException(status_code=400, detail="A valid public mainnet account xpub is required.")
+    fingerprint = body.fingerprint.lower()
+    import hashlib
+    wallet_name = f"knettermans_watchonly_{fingerprint}_{hashlib.sha256(xpub.encode()).hexdigest()[:8]}"
+    loaded = rpc("listwallets")
+    if wallet_name not in (loaded or []):
+        raise HTTPException(status_code=409, detail="Scan and load this watch-only wallet before creating a transaction.")
+
+    selected = []
+    seen = set()
+    for item in body.selected_outpoints:
+        txid = str(item.get("txid", "")).lower()
+        vout = item.get("vout")
+        if not re.fullmatch(r"[0-9a-f]{64}", txid) or not isinstance(vout, int) or vout < 0:
+            raise HTTPException(status_code=400, detail="A selected UTXO outpoint is invalid.")
+        key = (txid, vout)
+        if key in seen:
+            raise HTTPException(status_code=400, detail="A UTXO was selected more than once.")
+        seen.add(key)
+        selected.append({"txid": txid, "vout": vout})
+
+    desc_info = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
+    change_descriptor = str(desc_info.get("descriptor", "")).split("#", 1)[0].replace("/*", f"/{body.change_index}")
+    change_address = rpc("deriveaddresses", [change_descriptor, [body.change_index, body.change_index]])[0]
+    address_info = rpc("getaddressinfo", [change_address], wallet=wallet_name)
+    if not address_info.get("ismine"):
+        raise HTTPException(status_code=409, detail="Knots does not recognize the next change address. Rescan the wallet first.")
+
+    amount = (Decimal(body.amount_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
+    options = {
+        "add_inputs": len(selected) == 0,
+        "includeWatching": True,
+        "minconf": 1,
+        "lockUnspents": True,
+        "fee_rate": float(body.fee_rate_sat_vb),
+        "changeAddress": change_address,
+        "replaceable": True,
+    }
+    created = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount)}, 0, options, True],
+                  timeout=120, wallet=wallet_name)
+    if not isinstance(created, dict) or not created.get("psbt"):
+        raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
+    processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
+                    timeout=120, wallet=wallet_name)
+    if not isinstance(processed, dict) or not processed.get("psbt"):
+        raise HTTPException(status_code=502, detail="Knots could not attach watch-only PSBT metadata.")
+    return {
+        "wallet_name": wallet_name,
+        "psbt": processed["psbt"],
+        "fee_sats": int((Decimal(str(created.get("fee", 0))) * Decimal(100_000_000)).to_integral_value()),
+        "changepos": int(created.get("changepos", -1)),
+        "change_address": change_address,
+        "change_index": body.change_index,
+        "input_count": len(selected) if selected else None,
+        "locked": True,
+    }
+
 
 @app.post("/knatum-api/node/finalize")
 def finalize_psbt(body: FinalizeRequest, request: Request):
