@@ -413,12 +413,130 @@ async def datum_open():
     return HTMLResponse(page, headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
 
 
+def is_datum_restart_response(response: Response) -> bool:
+    """Recognise DATUM's native successful restart page, never its 302 error page."""
+    if response.status_code != 302:
+        return False
+    if "text/html" not in response.headers.get("content-type", "").lower():
+        return False
+    body = getattr(response, "body", b"")
+    if not body:
+        return False
+    page = body.decode("utf-8", errors="replace")
+    return bool(
+        re.search(
+            r"<title>\s*DATUM Gateway Configuration\s*-\s*Restarting\s*</title>",
+            page,
+            re.IGNORECASE,
+        )
+        and re.search(r"<h2>\s*Changes Successful\s*</h2>", page, re.IGNORECASE)
+    )
+
+
+def datum_restart_wait_response() -> HTMLResponse:
+    """Keep the user in the embedded dashboard until DATUM's own restart finishes."""
+    page = """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>DATUM configuration saved</title>
+  <style>
+    :root{color-scheme:dark}*{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+      background:#0b0e13;color:#edf2f7;font:16px/1.5 system-ui,sans-serif}
+    main{width:min(560px,100%);padding:28px;background:#151b24;
+      border:1px solid #2b3543;border-radius:16px}
+    p{color:#aab6c5}#state{color:#f0b35d;font-weight:650}
+    button{margin-top:12px;padding:11px 16px;border:0;border-radius:8px;
+      background:#a65d0d;color:white;font-weight:650;cursor:pointer}
+    a{color:#f0b35d}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>DATUM configuration saved</h1>
+    <p>DATUM is restarting its gateway to apply your changes. Knots and the rest of Knatum are left running.</p>
+    <p id="state" role="status" aria-live="polite">Waiting for DATUM to come back online…</p>
+    <p id="detail">This page will return to the DATUM dashboard automatically.</p>
+    <button id="retry" type="button" hidden>Check again</button>
+    <p><a href="/datum/">Open DATUM dashboard manually</a></p>
+  </main>
+  <script>
+    (() => {
+      const state = document.getElementById("state");
+      const detail = document.getElementById("detail");
+      const retry = document.getElementById("retry");
+      const started = Date.now();
+      let timer = null;
+      let checking = false;
+      async function check() {
+        if (checking) return;
+        checking = true;
+        retry.hidden = true;
+        state.textContent = "Checking DATUM…";
+        try {
+          const response = await fetch("/datum/", {
+            method: "GET",
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: {"X-Knatum-Datum-Recovery": "1"}
+          });
+          const type = response.headers.get("content-type") || "";
+          if (response.ok && type.includes("text/html")) {
+            const markup = await response.text();
+            if (/<html[\s>]|<!doctype\s+html/i.test(markup) && /datum/i.test(markup)) {
+              state.textContent = "DATUM is back online. Returning to its dashboard…";
+              detail.textContent = "Your saved configuration is now active.";
+              window.location.replace("/datum/");
+              return;
+            }
+          }
+        } catch (_) {
+          // A short 502/connection refusal is expected while DATUM re-execs.
+        } finally {
+          checking = false;
+        }
+        if (Date.now() - started >= 120000) {
+          state.textContent = "DATUM has not responded yet.";
+          detail.textContent = "The save page is still safe to leave. You can retry or open the dashboard manually.";
+          retry.hidden = false;
+          return;
+        }
+        state.textContent = "DATUM is restarting. Checking again in a moment…";
+        timer = window.setTimeout(check, 2000);
+      }
+      retry.addEventListener("click", () => {
+        if (timer) window.clearTimeout(timer);
+        check();
+      });
+      // Give DATUM time to quiesce its HTTP listener before the first probe.
+      timer = window.setTimeout(check, 5000);
+    })();
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(
+        page,
+        status_code=200,
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @app.api_route("/config", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_config_auth_route(request: Request):
-    """Keep DATUM's protected /config URI unchanged so its native Digest challenge is valid."""
+    """Preserve DATUM's protected /config URI and recover from its native restart page."""
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         same_origin(request)
-    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "config")
+    response = await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "config")
+    if request.method == "POST" and is_datum_restart_response(response):
+        return datum_restart_wait_response()
+    return response
 
 
 @app.api_route("/clients", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
