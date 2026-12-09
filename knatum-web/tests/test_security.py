@@ -150,7 +150,10 @@ def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     with TestClient(main.app) as client:
         response = client.get("/")
         assert response.status_code == 200
-        assert response.text == upstream_html
+        # Preserve the upstream dashboard markup while replacing only its favicon.
+        assert "Original Knots dashboard" in response.text
+        assert "<title>Knots</title>" in response.text
+        assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in response.text
         assert "bottom-nav.js" not in response.text
         assert "x-knatum-bottom-navigation" not in response.headers
         for logo in ("datum.jpg", "watch-only.webp", "watch-only.svg", "offline-signer.webp"):
