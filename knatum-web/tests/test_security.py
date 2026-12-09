@@ -470,7 +470,7 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
     from fastapi.testclient import TestClient
     from app import main
 
-    forwarded = {}
+    forwarded = []
     restart_page = b"""<!doctype html><html><head>
       <title>DATUM Gateway Configuration - Restarting</title></head><body>
       <h2>Changes Successful</h2>
@@ -486,7 +486,7 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
         async def request(self, method, url, **kwargs):
             headers = kwargs.get("headers", {})
             content = kwargs.get("content") or b""
-            forwarded.update({"method": method, "url": url, "content": content, "headers": headers})
+            forwarded.append({"method": method, "url": url, "content": content, "headers": headers})
             if b"csrf=datum-native-token" not in content:
                 return httpx.Response(403, content=b"DATUM native CSRF validation failed",
                                       request=httpx.Request(method, url))
@@ -524,15 +524,43 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
     assert "Changes Successful" in response.text
     assert 'action="/config"' in response.text or "action='/config'" in response.text
     assert "DATUM configuration saved" not in response.text
-    assert forwarded["method"] == "POST"
-    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"csrf=wrong-token&mining_pool_address=bc1qtestpayoutaddress"
-    assert forwarded["headers"]["origin"] == browser_origin
-    assert forwarded["headers"]["referer"] == browser_referer
-    assert forwarded["headers"]["authorization"] == digest
+    assert forwarded[0]["method"] == "POST"
+    assert forwarded[0]["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded[0]["content"] == b"csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded[0]["headers"]["origin"] == browser_origin
+    assert forwarded[0]["headers"]["referer"] == browser_referer
+    assert forwarded[0]["headers"]["authorization"] == digest
     assert rejected.status_code == 403
     assert "DATUM native CSRF validation failed" in rejected.text
+    assert forwarded[1]["content"] == b"csrf=wrong-token&mining_pool_address=bc1qtestpayoutaddress"
 
+
+def test_datum_config_form_keeps_native_csrf_field_and_original_post_target(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            page = (
+                "<!doctype html><html><head><title>DATUM Config</title></head><body>"
+                "<form action='/config' method='post'>"
+                "<input type='hidden' name='csrf' value='datum-native-token'>"
+                "<input name='mining_pool_address'><button>Save</button></form></body></html>"
+            )
+            return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"},
+                                  content=page, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    digest = 'Digest username="admin", uri="/config"'
+    with TestClient(main.app) as client:
+        response = client.get("/config", headers={"Authorization": digest})
+    assert response.status_code == 200
+    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'name="csrf" value="datum-native-token"' in response.text or "name='csrf' value='datum-native-token'" in response.text
 
 def test_datum_config_input_theme_keeps_address_field_dark():
     from app import main
