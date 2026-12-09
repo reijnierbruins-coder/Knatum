@@ -13,6 +13,7 @@ USERNAME = "admin"
 PASSWORD = "datum-ci-password"
 CSRF_TOKEN = "knatum-ci-native-csrf-token"
 SAVED_ADDRESS = ""
+SAVED_POOL_HOST = ""
 
 
 def digest(value: str) -> str:
@@ -79,6 +80,8 @@ class Handler(BaseHTTPRequestHandler):
 <main>DATUM_CONFIG_TEST</main>
 <div class='flex-row'><label for='mining_pool_address' class='label'>Bitcoin Address:</label>
 <input maxlength='100' name='mining_pool_address' id='mining_pool_address' value='{SAVED_ADDRESS}'></div>
+<div class='flex-row'><label for='datum_pool_host' class='label'>Pool Host:</label>
+<input maxlength='1023' name='datum_pool_host' id='datum_pool_host' value='{SAVED_POOL_HOST}'></div>
 <div class='flex-row'><input type='checkbox' id='stratum_vardiff_below_pool_min'>
 <label for='stratum_vardiff_below_pool_min' class='label' style='flex:1'>Serve miners below the pool's minimum difficulty (work stays committed at the minimum; recommended for rented rigs)</label></div>
 <button>Save</button></div></div></div></form></body></html>""".encode()
@@ -117,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:
-        global SAVED_ADDRESS
+        global SAVED_ADDRESS, SAVED_POOL_HOST
         path = urlsplit(self.path).path
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
@@ -129,7 +132,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.challenge()
                 return
             if path == "/config":
-                SAVED_ADDRESS = fields.get("mining_pool_address", [""])[0]
+                SAVED_ADDRESS = fields.get("mining_pool_address", [SAVED_ADDRESS])[0]
+                requested_pool_host = fields.get("datum_pool_host", [SAVED_POOL_HOST])[0]
+                needs_restart = requested_pool_host != SAVED_POOL_HOST
+                SAVED_POOL_HOST = requested_pool_host
+                if not needs_restart:
+                    self.send_body(302, "text/html; charset=utf-8", b"", {"Location": "/config"})
+                    return
                 page = b"""<!doctype html><html><head>
 <title>DATUM Gateway Configuration - Restarting</title>
 <link rel='stylesheet' href='./assets/style.css'></head><body>
