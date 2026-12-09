@@ -758,3 +758,33 @@ def test_favicon_endpoint_serves_svg_pictogram():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
     assert response.content == asset.read_bytes()
+
+
+def test_knatum_home_rewrites_upstream_knots_favicon(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    upstream_html = (
+        '<!doctype html><html><head><link rel="icon" href="/old-favicon.png">'
+        '<title>Knots dashboard</title></head><body>Knots</body></html>'
+    )
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=upstream_html,
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.get("/")
+    assert response.status_code == 200
+    assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in response.text
+    assert "/old-favicon.png" not in response.text
