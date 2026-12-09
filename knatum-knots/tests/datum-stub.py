@@ -63,9 +63,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/cmd":
                 self.send_body(200, "application/json", b'{"authenticated":true}')
             elif path == "/config":
-                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='/assets/style.css'></head><body><main>DATUM_CONFIG_TEST</main></body></html>")
+                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='./assets/style.css'></head><body><div class='container'><div class='header'><h1>DATUM</h1></div><div class='menu-container'><a href='/'>Status</a><a href='/config'>Config</a><a href='/clients'>Clients</a><a href='/threads'>Threads</a><a href='/coinbaser'>Coinbaser</a></div></div><div class='tables-container'><div class='table-wrapper'><div class='table-container'><main>DATUM_CONFIG_TEST</main></div></div></div></body></html>")
             else:
-                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='/assets/style.css'></head><body><main>DATUM_ADMIN_PAGE_TEST</main></body></html>")
+                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><head><link rel='stylesheet' href='./assets/style.css'></head><body><div class='container'><div class='header'><h1>DATUM</h1></div><div class='menu-container'><a href='/'>Status</a><a href='/config'>Config</a><a href='/clients'>Clients</a><a href='/threads'>Threads</a><a href='/coinbaser'>Coinbaser</a></div></div><div class='tables-container'><div class='table-wrapper'><div class='table-container'><main>DATUM_ADMIN_PAGE_TEST</main></div></div></div></body></html>")
             return
 
         if path == "/assets/style.css":
