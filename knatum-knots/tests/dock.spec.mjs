@@ -40,6 +40,7 @@ try {
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
   const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
   if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
+  if (await datumFramePage.evaluate(() => history.scrollRestoration) !== 'manual') throw new Error('DATUM frame must disable browser scroll restoration')
   if (await page.locator('.dashboard-panel-toolbar').count()) throw new Error('Duplicate floating Datum toolbar is still present')
   await datumFrame.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
   if (!(await datumFrame.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
