@@ -39,7 +39,9 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     assert 'href="/wallet#datum"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
     app_js = (static / "app.js").read_text()
-    assert 'activateTab("watch")' in app_js
+    assert 'activateFromLocation' in app_js
+    assert 'window.addEventListener("hashchange",activateFromLocation)' in app_js
+    assert "history.pushState" not in app_js
     assert "/knatum-api/wallet/scan" in app_js
 
 
@@ -399,7 +401,7 @@ def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
     html = (static / "index.html").read_text()
     assert 'id="datum" class="panel dashboard-panel"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
-    assert 'href="#datum" data-tab="datum"' in html
+    assert 'href="/wallet#datum" data-tab="datum"' in html
     assert "dashboard-panel-toolbar" not in html
     assert html.count('class="topbar"') == 1
     # Knots, three wallet shortcuts and Datum remain together in the single header.
