@@ -1,9 +1,9 @@
-import main
+from app.main import rewrite_datum_miner_endpoint_label
 
 
 def test_datum_miner_endpoint_heading_uses_requested_wording():
     source = '<div>Point Your Miner At: stratum+tcp://192.168.50.23:23338</div>'
-    assert main.rewrite_datum_miner_endpoint_label(source) == (
+    assert rewrite_datum_miner_endpoint_label(source) == (
         '<div>Point your miner at: stratum+tcp://192.168.50.23:24338</div>'
     )
 
