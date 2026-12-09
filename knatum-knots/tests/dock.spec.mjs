@@ -123,7 +123,15 @@ try {
   // on observing Chromium's intermediate HTTP Digest challenge/retry as a single
   // response event; wait for DATUM's authenticated configuration form to return.
   const reloadedPoolPort = datumFrame.locator('#datum_pool_port')
+  const continueResponse = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/config'
+      && url.searchParams.get('knatum_continue') === '1'
+      && response.request().method() === 'GET'
+      && response.status() === 200
+  }, {timeout: 30000})
   await datumFrame.getByRole('button', {name: 'Continue'}).click()
+  await continueResponse
   try {
     await reloadedPoolPort.waitFor({state: 'visible', timeout: 30000})
   } catch (error) {
