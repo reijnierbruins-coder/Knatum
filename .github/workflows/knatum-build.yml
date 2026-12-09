@@ -62,7 +62,7 @@ jobs:
           assert "${APP_DATA_DIR}/data/datum/settings/:/run/datum:ro" in compose["services"]["web"]["volumes"]
           assert manifest["port"] == 8080
           assert {"data/knots/blocks", "data/knots/chainstate", "data/knots/indexes"} <= set(manifest["backupIgnore"])
-          for asset in ("knots.jpg", "datum.jpg", "watch-only.webp", "offline-signer.webp", "wallet-generator.webp"):
+          for asset in ("knots.jpg", "datum.jpg", "watch-only.svg", "offline-signer.webp", "wallet-generator.webp"):
               assert Path("knatum-web/app/static/logos", asset).is_file(), asset
           services = compose["services"]
           assert {"app_proxy", "web", "app", "datum", "tor", "i2pd_daemon"} <= set(services)
@@ -154,6 +154,11 @@ jobs:
           assert "X-Knatum-Bottom-Navigation" not in main_py
           assert "test_root_proxy_does_not_inject_runtime_navigation" in Path("knatum-web/tests/test_security.py").read_text()
           assert "test_datum_proxy_preserves_original_dashboard_markup" in Path("knatum-web/tests/test_security.py").read_text()
+          assert "Full spent-transaction history is not always complete" in index_html
+          assert "Full spent-transaction history is not included" not in index_html
+          assert "watch-only.svg" in index_html and "watch-only.webp" not in index_html
+          assert 'history.scrollRestoration="manual"' in app_js
+          assert 'window.addEventListener("pageshow",scrollWorkspaceToTop)' in app_js
           assert main_py.index('@app.api_route("/{path:path}"') > main_py.index('@app.post("/knatum-api/node/broadcast")')
           assert "knatum-api" in app_js and "/api/wallet/" not in app_js
           assert '@app.get("/")' in main_py and "KNOTS_DASHBOARD_URL, \"\"" in main_py
@@ -230,7 +235,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/knatum-assets/app.js >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/knots.jpg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/datum.jpg >/dev/null
-          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.webp >/dev/null
+          curl -fsS http://127.0.0.1:8080/knatum-assets/logos/watch-only.svg >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/offline-signer.webp >/dev/null
           curl -fsS http://127.0.0.1:8080/knatum-assets/logos/wallet-generator.webp >/dev/null
 
