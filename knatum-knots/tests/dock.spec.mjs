@@ -115,10 +115,12 @@ try {
   await restartPost
   await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
   await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
-  const restartedConfig = page.waitForResponse(response =>
-    response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
+  // Continue performs a top-level navigation inside the iframe. Do not depend
+  // on observing Chromium's intermediate HTTP Digest challenge/retry as a single
+  // response event; wait for DATUM's authenticated configuration form to return.
+  const reloadedPoolPort = datumFrame.locator('#datum_pool_port')
   await datumFrame.getByRole('button', {name: 'Continue'}).click()
-  await restartedConfig
+  await reloadedPoolPort.waitFor({state: 'visible', timeout: 30000})
   const savedPoolHost = await datumFrame.locator('#datum_pool_port').inputValue()
   if (savedPoolHost !== '28916') throw new Error('DATUM restart did not reload the saved pool port: ' + savedPoolHost)
   if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') {
