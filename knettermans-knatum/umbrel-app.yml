@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.25"
+version: "0.1.26"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,8 +59,8 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.25 fixes navigation between Knatum, DATUM and all wallet sections,
-  and uses the crisp watch-only SVG in the Knots dashboard dock and Knatum header.
+  Version 0.1.26 fixes DATUM configuration saves behind Umbrel's reverse proxy,
+  keeps the Bitcoin address field dark, and shows live DATUM readiness on the Knatum header.
 
 backupIgnore:
   - data/knots/blocks

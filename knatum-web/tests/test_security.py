@@ -5,13 +5,16 @@ from starlette.requests import Request
 from app.main import same_origin
 
 
-def _request(origin: str, host: str = "umbrel.local") -> Request:
+def _request(origin: str, host: str = "umbrel.local", fetch_site: str | None = None) -> Request:
+    headers = [(b"origin", origin.encode()), (b"host", host.encode())]
+    if fetch_site:
+        headers.append((b"sec-fetch-site", fetch_site.encode()))
     return Request({
         "type": "http",
         "method": "POST",
         "path": "/api/wallet/scan",
         "query_string": b"",
-        "headers": [(b"origin", origin.encode()), (b"host", host.encode())],
+        "headers": headers,
         "scheme": "http",
         "server": (host, 80),
         "client": ("127.0.0.1", 12345),
@@ -24,8 +27,26 @@ def test_same_origin_request_allowed():
 
 def test_cross_origin_request_rejected():
     with pytest.raises(HTTPException) as exc:
-        same_origin(_request("https://attacker.example"))
+        same_origin(_request("https://attacker.example", fetch_site="cross-site"))
     assert exc.value.status_code == 403
+
+
+def test_same_origin_browser_request_survives_umbrel_internal_host_rewrite():
+    # The browser sees the public Umbrel URL, while the app container can see
+    # the internal app-proxy host. Fetch Metadata proves the browser classified
+    # the POST as same-origin without weakening cross-site rejection.
+    same_origin(_request(
+        "http://192.168.1.208",
+        host="10.21.21.72:8080",
+        fetch_site="same-origin",
+    ))
+
+
+def test_same_origin_rejects_missing_origin_and_cross_site_metadata():
+    with pytest.raises(HTTPException):
+        same_origin(_request("", host="umbrel.local", fetch_site="same-origin"))
+    with pytest.raises(HTTPException):
+        same_origin(_request("http://umbrel.local", fetch_site="cross-site"))
 
 
 def test_wallet_and_signer_navigation_has_native_fallbacks():
@@ -409,3 +430,105 @@ def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
         assert f"/knatum-assets/logos/{logo}" in html
     main_py = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
     assert "add_knatum_return_link" not in main_py
+
+
+
+def test_datum_config_save_accepts_public_same_origin_behind_umbrel_proxy(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded.update({"method": method, "url": url, "content": kwargs.get("content")})
+            return httpx.Response(200, headers={"content-type": "text/html"},
+                                  content="<main>DATUM CONFIG SAVED</main>",
+                                  request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/config",
+            headers={
+                "Host": "10.21.21.72:8080",
+                "Origin": "http://192.168.1.208",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": 'Digest username="admin", uri="/config"',
+            },
+            content="mining_pool_address=bc1qtestpayoutaddress",
+        )
+    assert response.status_code == 200
+    assert "DATUM CONFIG SAVED" in response.text
+    assert forwarded["method"] == "POST"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
+
+
+def test_datum_config_input_theme_keeps_address_field_dark():
+    from app import main
+
+    page = '<html><head><title>DATUM config</title></head><body><input id="mining_pool_address"></body></html>'
+    styled = main.rewrite_datum_config_style(page)
+    assert 'id="knatum-datum-input-theme"' in styled
+    assert 'input:not([type="checkbox"])' in styled
+    assert '-webkit-autofill' in styled
+    assert styled.index('id="knatum-datum-input-theme"') < styled.index("</head>")
+
+
+
+def test_datum_status_reports_ready_only_after_config_and_current_template(monkeypatch, tmp_path):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text(
+        '{"bitcoind":{"rpcurl":"10.21.21.70:18447","rpcuser":"knatum","rpcpassword":"secret"},'
+        '"mining":{"pool_address":"bc1qexamplepayout"},'
+        '"datum":{"pool_host":"","pooled_mining_only":false}}'
+    )
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    monkeypatch.setattr(main, "DATUM_API_URL", "http://datum.test:7153/umbrel-api")
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url):
+            if url.endswith("/umbrel-api"):
+                return httpx.Response(200, json={"items": [{"title": "Connections", "text": "1"}]},
+                                      request=httpx.Request("GET", url))
+            return httpx.Response(200, json={"block_height": 900001, "block_value": 312500000,
+                                             "tx_count": 120},
+                                  request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.get("/knatum-api/datum/status")
+    assert response.status_code == 200
+    assert response.json()["online"] is True
+    assert response.json()["configured"] is True
+    assert response.json()["node_connected"] is True
+    assert response.json()["ready"] is True
+    assert response.json()["status"] == "ready"
+    assert response.json()["mode"] == "solo"
+
+
+def test_datum_status_explains_missing_payout_address(monkeypatch, tmp_path):
+    from app import main
+
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text(
+        '{"bitcoind":{"rpcurl":"10.21.21.70:18447","rpcuser":"knatum","rpcpassword":"secret"},'
+        '"mining":{"pool_address":""},"datum":{"pool_host":"","pooled_mining_only":false}}'
+    )
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    state = main.datum_configuration_state()
+    assert state["configured"] is False
+    assert state["missing"] == ["Bitcoin payout address"]

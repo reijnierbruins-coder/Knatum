@@ -39,6 +39,8 @@ try {
   await checkDockLinks()
   await page.getByRole('link', {name: 'Datum'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#datum')
+  await page.locator('#datum-dot').waitFor({state: 'visible'})
+  await page.locator('#datum-label').waitFor({state: 'visible'})
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
   const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
   if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
@@ -68,6 +70,25 @@ try {
     if (stylesheet !== '/datum/assets/style.css') throw new Error('DATUM ' + pageName + ' stylesheet path was not rewritten: ' + stylesheet)
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
+  const payoutAddress = datumFrame.locator('#mining_pool_address')
+  await payoutAddress.fill('bc1qtestpayoutaddress')
+  const payoutFieldColors = await payoutAddress.evaluate(element => {
+    const style = getComputedStyle(element)
+    return {background: style.backgroundColor, color: style.color}
+  })
+  // The field is focused after fill(), so the intended focused shade is #111;
+  // the unfocused shade is #050505. Both must remain dark with white text.
+  if (payoutFieldColors.background !== 'rgb(17, 17, 17)' || payoutFieldColors.color !== 'rgb(255, 255, 255)') {
+    throw new Error('Focused DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldColors))
+  }
+  await payoutAddress.evaluate(element => element.blur())
+  const payoutFieldBlurredColors = await payoutAddress.evaluate(element => {
+    const style = getComputedStyle(element)
+    return {background: style.backgroundColor, color: style.color}
+  })
+  if (payoutFieldBlurredColors.background !== 'rgb(5, 5, 5)' || payoutFieldBlurredColors.color !== 'rgb(255, 255, 255)') {
+    throw new Error('Unfocused DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldBlurredColors))
+  }
   if (await datumFramePage.evaluate(() => window.scrollY) > 1) throw new Error('DATUM configuration should open at the top')
   const rentedRigLabel = datumFrame.locator('label[for="stratum_vardiff_below_pool_min"]')
   await rentedRigLabel.waitFor({state: 'visible'})

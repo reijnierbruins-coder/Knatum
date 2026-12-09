@@ -44,10 +44,28 @@ READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblo
 
 
 def same_origin(request: Request) -> None:
+    """Reject cross-site mutations while accounting for Umbrel's same-origin reverse proxy.
+
+    The browser evaluates same-origin against the public Umbrel URL. Umbrel's app
+    proxy may present an internal service Host header to this container, so an
+    exact Origin/Host comparison alone can reject a legitimate browser form POST.
+    Fetch Metadata is browser-controlled: accept the public-origin mismatch only
+    when the browser explicitly reports that the request is same-origin.
+    """
     origin = request.headers.get("origin")
     host = request.headers.get("host", "")
-    if not origin or origin not in (f"http://{host}", f"https://{host}"):
+    fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+
+    if not origin or fetch_site in {"cross-site", "same-site", "none"}:
         raise HTTPException(status_code=403, detail="Same-origin request required")
+
+    if origin in (f"http://{host}", f"https://{host}"):
+        return
+
+    if fetch_site == "same-origin":
+        return
+
+    raise HTTPException(status_code=403, detail="Same-origin request required")
 
 
 def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None) -> Any:
@@ -177,6 +195,27 @@ def rewrite_datum_config_label(content: str) -> str:
     return content.replace(original, replacement)
 
 
+def rewrite_datum_config_style(content: str) -> str:
+    """Keep editable DATUM fields dark, including focused and browser-autofilled inputs."""
+    style = (
+        '<style id="knatum-datum-input-theme">'
+        'input:not([type="checkbox"]),select{color:#fff!important;background-color:#050505!important;'
+        'caret-color:#fff!important;color-scheme:dark}'
+        'input:not([type="checkbox"]):focus,select:focus{color:#fff!important;'
+        'background-color:#111!important;outline-color:#a65d0d}'
+        'input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus{'
+        '-webkit-text-fill-color:#fff!important;-webkit-box-shadow:0 0 0 1000px #050505 inset!important;'
+        'caret-color:#fff!important}'
+        '</style>'
+    )
+    if 'id="knatum-datum-input-theme"' in content:
+        return content
+    match = re.search(r"</head\s*>", content, re.IGNORECASE)
+    if match:
+        return content[:match.start()] + style + content[match.start():]
+    return style + content
+
+
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -213,6 +252,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
             decoded = rewrite_datum_root_paths(decoded, prefix)
             if request.url.path == "/config" and "text/html" in content_type:
                 decoded = rewrite_datum_config_label(decoded)
+                decoded = rewrite_datum_config_style(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
@@ -448,9 +488,46 @@ def node_status():
     return {"chain": chain, "network": {"connections": network.get("connections"), "subversion": network.get("subversion")},
             "mempool": {"size": mempool.get("size"), "bytes": mempool.get("bytes")}}
 
+def datum_configuration_state() -> dict[str, Any]:
+    """Return non-secret readiness facts from the persisted DATUM configuration."""
+    try:
+        config = json.loads(Path(DATUM_CONFIG_FILE).read_text(encoding="utf-8"))
+        if not isinstance(config, dict):
+            raise ValueError("DATUM config must be an object")
+    except (OSError, ValueError, TypeError):
+        return {"configured": False, "mode": "unknown", "missing": ["DATUM configuration file"]}
+
+    bitcoind = config.get("bitcoind") if isinstance(config.get("bitcoind"), dict) else {}
+    mining = config.get("mining") if isinstance(config.get("mining"), dict) else {}
+    datum = config.get("datum") if isinstance(config.get("datum"), dict) else {}
+    payout_address = mining.get("pool_address")
+    rpc_fields = ("rpcurl", "rpcuser", "rpcpassword")
+    rpc_configured = all(
+        isinstance(bitcoind.get(key), str)
+        and bool(bitcoind.get(key).strip())
+        and "auto-configure-on-install" not in bitcoind.get(key, "")
+        for key in rpc_fields
+    )
+    pooled_only = bool(datum.get("pooled_mining_only", False))
+    pool_host = datum.get("pool_host") if isinstance(datum.get("pool_host"), str) else ""
+    missing = []
+    if not isinstance(payout_address, str) or not payout_address.strip():
+        missing.append("Bitcoin payout address")
+    if not rpc_configured:
+        missing.append("Knots RPC configuration")
+    if pooled_only and not pool_host.strip():
+        missing.append("DATUM pool host")
+    return {
+        "configured": not missing,
+        "mode": "pooled" if pool_host.strip() or pooled_only else "solo",
+        "missing": missing,
+    }
+
+
 @app.get("/knatum-api/datum/status")
 async def datum_status():
-    """Read-only DATUM health and current block-template summary."""
+    """Report DATUM API reachability, saved configuration and fresh block-template availability."""
+    configuration = datum_configuration_state()
     try:
         async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
             response = await client.get(DATUM_API_URL)
@@ -468,6 +545,7 @@ async def datum_status():
                     }
 
             job = None
+            node_connected = False
             api_root = DATUM_API_URL.rsplit("/", 1)[0]
             try:
                 job_response = await client.get(api_root + "/v1/current_stratum_job")
@@ -475,19 +553,39 @@ async def datum_status():
                     candidate = job_response.json()
                     if isinstance(candidate, dict) and not candidate.get("error"):
                         block_value = candidate.get("block_value")
+                        height = candidate.get("block_height")
                         job = {
-                            "height": candidate.get("block_height"),
+                            "height": height,
                             "reward_xbt": (Decimal(str(block_value)) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
                                 if block_value is not None else None,
                             "transactions": candidate.get("tx_count"),
                         }
+                        node_connected = height is not None
             except (httpx.HTTPError, ValueError, TypeError):
-                # The optional JSON API may be disabled; Umbrel stats remain useful.
                 pass
 
-        return {"online": True, "stats": stats, "job": job}
+        ready = bool(configuration["configured"] and node_connected)
+        state = "ready" if ready else (
+            "configuration_required" if not configuration["configured"] else "waiting_for_node_template"
+        )
+        return {
+            "online": True,
+            "configured": configuration["configured"],
+            "missing": configuration["missing"],
+            "mode": configuration["mode"],
+            "node_connected": node_connected,
+            "ready": ready,
+            "status": state,
+            "stats": stats,
+            "job": job,
+        }
     except (httpx.HTTPError, ValueError, TypeError):
-        return {"online": False, "stats": {}, "job": None, "error": "DATUM Gateway API is not reachable"}
+        return {
+            "online": False, "configured": configuration["configured"],
+            "missing": configuration["missing"], "mode": configuration["mode"],
+            "node_connected": False, "ready": False, "status": "offline",
+            "stats": {}, "job": None, "error": "DATUM Gateway API is not reachable",
+        }
 
 
 @app.post("/knatum-api/wallet/scan")
