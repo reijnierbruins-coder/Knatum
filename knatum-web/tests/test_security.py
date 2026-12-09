@@ -479,3 +479,56 @@ def test_datum_config_input_theme_keeps_address_field_dark():
     assert 'input:not([type="checkbox"])' in styled
     assert '-webkit-autofill' in styled
     assert styled.index('id="knatum-datum-input-theme"') < styled.index("</head>")
+
+
+
+def test_datum_status_reports_ready_only_after_config_and_current_template(monkeypatch, tmp_path):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text(
+        '{"bitcoind":{"rpcurl":"10.21.21.70:18447","rpcuser":"knatum","rpcpassword":"secret"},'
+        '"mining":{"pool_address":"bc1qexamplepayout"},'
+        '"datum":{"pool_host":"","pooled_mining_only":false}}'
+    )
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    monkeypatch.setattr(main, "DATUM_API_URL", "http://datum.test:7153/umbrel-api")
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def get(self, url):
+            if url.endswith("/umbrel-api"):
+                return httpx.Response(200, json={"items": [{"title": "Connections", "text": "1"}]},
+                                      request=httpx.Request("GET", url))
+            return httpx.Response(200, json={"block_height": 900001, "block_value": 312500000,
+                                             "tx_count": 120},
+                                  request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.get("/knatum-api/datum/status")
+    assert response.status_code == 200
+    assert response.json()["online"] is True
+    assert response.json()["configured"] is True
+    assert response.json()["node_connected"] is True
+    assert response.json()["ready"] is True
+    assert response.json()["status"] == "ready"
+    assert response.json()["mode"] == "solo"
+
+
+def test_datum_status_explains_missing_payout_address(monkeypatch, tmp_path):
+    from app import main
+
+    config_file = tmp_path / "datum_gateway_config.json"
+    config_file.write_text(
+        '{"bitcoind":{"rpcurl":"10.21.21.70:18447","rpcuser":"knatum","rpcpassword":"secret"},'
+        '"mining":{"pool_address":""},"datum":{"pool_host":"","pooled_mining_only":false}}'
+    )
+    monkeypatch.setattr(main, "DATUM_CONFIG_FILE", str(config_file))
+    state = main.datum_configuration_state()
+    assert state["configured"] is False
+    assert state["missing"] == ["Bitcoin payout address"]
