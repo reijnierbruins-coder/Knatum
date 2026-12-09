@@ -465,42 +465,93 @@ def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
 
 
 
-def test_datum_config_save_accepts_public_same_origin_behind_umbrel_proxy(monkeypatch):
+def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
 
-    forwarded = {}
+    forwarded = []
 
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return False
         async def request(self, method, url, **kwargs):
-            forwarded.update({"method": method, "url": url, "content": kwargs.get("content")})
-            return httpx.Response(200, headers={"content-type": "text/html"},
-                                  content="<main>DATUM CONFIG SAVED</main>",
-                                  request=httpx.Request(method, url))
+            headers = kwargs.get("headers", {})
+            content = kwargs.get("content") or b""
+            forwarded.append({"method": method, "url": url, "content": content, "headers": headers})
+            if b"csrf=datum-native-token" not in content:
+                return httpx.Response(403, content=b"DATUM native CSRF validation failed",
+                                      request=httpx.Request(method, url))
+            return httpx.Response(302, headers={"location": "/config"},
+                                  content=b"", request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    browser_origin = "http://192.168.1.208:8080"
+    browser_referer = browser_origin + "/datum/config"
+    digest = 'Digest username="admin", uri="/config"'
     with TestClient(main.app) as client:
         response = client.post(
             "/config",
             headers={
-                "Host": "10.21.21.72:8080",
-                "Origin": "http://192.168.1.208",
-                "Sec-Fetch-Site": "same-origin",
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Authorization": 'Digest username="admin", uri="/config"',
+                "Host": "10.21.21.72:8080", "Origin": browser_origin, "Referer": browser_referer,
+                "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": digest,
             },
-            content="mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+            follow_redirects=False,
         )
-    assert response.status_code == 200
-    assert "DATUM CONFIG SAVED" in response.text
-    assert forwarded["method"] == "POST"
-    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
+        rejected = client.post(
+            "/config",
+            headers={
+                "Host": "10.21.21.72:8080", "Origin": browser_origin,
+                "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": digest,
+            },
+            content="csrf=wrong-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+            follow_redirects=False,
+        )
 
+    assert response.status_code == 302
+    assert response.headers["location"] == "/config"
+    assert response.content == b""
+    assert forwarded[0]["method"] == "POST"
+    assert forwarded[0]["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded[0]["content"] == b"csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+    assert forwarded[0]["headers"]["origin"] == browser_origin
+    assert forwarded[0]["headers"]["referer"] == browser_referer
+    assert forwarded[0]["headers"]["authorization"] == digest
+    assert rejected.status_code == 403
+    assert "DATUM native CSRF validation failed" in rejected.text
+    assert forwarded[1]["content"] == b"csrf=wrong-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+
+
+def test_datum_config_form_keeps_native_csrf_field_and_original_post_target(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            page = (
+                "<!doctype html><html><head><title>DATUM Config</title></head><body>"
+                "<form action='/config' method='post'>"
+                "<input type='hidden' name='csrf' value='datum-native-token'>"
+                "<input name='mining_pool_address'><button>Save</button></form></body></html>"
+            )
+            return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"},
+                                  content=page, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    digest = 'Digest username="admin", uri="/config"'
+    with TestClient(main.app) as client:
+        response = client.get("/config", headers={"Authorization": digest})
+    assert response.status_code == 200
+    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'name="csrf" value="datum-native-token"' in response.text or "name='csrf' value='datum-native-token'" in response.text
 
 def test_datum_config_input_theme_keeps_address_field_dark():
     from app import main
@@ -567,17 +618,21 @@ def test_datum_status_explains_missing_payout_address(monkeypatch, tmp_path):
 
 
 
-def test_datum_config_restart_returns_to_status_after_service_recovers(monkeypatch):
+def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
 
-    forwarded = {}
     restart_page = b"""<!doctype html><html><head>
+      <link rel='stylesheet' href='./assets/style.css'>
       <title>DATUM Gateway Configuration - Restarting</title></head><body>
+      <a href="/">Status</a><a href="/config">Config</a>
       <h2>Changes Successful</h2>
       <div>DATUM Gateway is restarting... Please wait a few seconds before continuing.</div>
+      <form action='/config' method='get' name='continue_form'><button>Continue</button></form>
+      <script>setTimeout(function(){document.continue_form.submit();},10000);</script>
       </body></html>"""
+    forwarded = {}
 
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs): pass
@@ -585,37 +640,34 @@ def test_datum_config_restart_returns_to_status_after_service_recovers(monkeypat
         async def __aexit__(self, *args): return False
         async def request(self, method, url, **kwargs):
             forwarded.update({"method": method, "url": url, "content": kwargs.get("content")})
-            return httpx.Response(
-                302,
-                headers={"content-type": "text/html; charset=utf-8"},
-                content=restart_page,
-                request=httpx.Request(method, url),
-            )
+            return httpx.Response(302, headers={"content-type": "text/html; charset=utf-8"},
+                                  content=restart_page, request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
     with TestClient(main.app) as client:
         response = client.post(
             "/config",
             headers={
-                "Host": "10.21.21.72:8080",
-                "Origin": "http://192.168.1.208",
-                "Sec-Fetch-Site": "same-origin",
-                "Content-Type": "application/x-www-form-urlencoded",
+                "Host": "10.21.21.72:8080", "Origin": "http://192.168.1.208:8080",
+                "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&datum_pool_port=28916",
             follow_redirects=False,
         )
 
-    assert response.status_code == 200
-    assert "DATUM configuration saved" in response.text
-    assert 'fetch("/datum/"' in response.text
-    assert 'window.location.replace("/datum/")' in response.text
-    assert "120000" in response.text
-    assert response.headers["cache-control"].startswith("no-store")
+    assert response.status_code == 302
+    assert "DATUM Gateway Configuration - Restarting" in response.text
+    assert "Changes Successful" in response.text
+    assert "DATUM Gateway is restarting" in response.text
+    assert "setTimeout(function()" in response.text
+    assert 'href="/datum/"' in response.text
+    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'name="knatum_continue" value="1"' in response.text or "name='knatum_continue' value='1'" in response.text
+    assert "DATUM configuration saved" not in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded["content"] == b"csrf=datum-native-token&datum_pool_port=28916"
 
 
 def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch):
@@ -650,7 +702,7 @@ def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="mining_pool_address=not-a-bitcoin-address",
+            content="csrf=datum-native-token&mining_pool_address=not-a-bitcoin-address",
             follow_redirects=False,
         )
 
@@ -659,33 +711,6 @@ def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch
     assert "Invalid Bitcoin Address" in response.text
     assert "DATUM configuration saved" not in response.text
     assert "window.location.replace" not in response.text
-
-
-def test_datum_restart_detection_requires_native_success_template():
-    from starlette.responses import Response
-    from app.main import is_datum_restart_response
-
-    success = Response(
-        content=(
-            "<html><head><title>DATUM Gateway Configuration - Restarting</title></head>"
-            "<body><h2>Changes Successful</h2></body></html>"
-        ),
-        status_code=302,
-        media_type="text/html",
-    )
-    validation_error = Response(
-        content=(
-            "<html><head><title>DATUM Gateway Configuration - ERROR</title></head>"
-            "<body><h2>Errors Occurred</h2></body></html>"
-        ),
-        status_code=302,
-        media_type="text/html",
-    )
-    assert is_datum_restart_response(success) is True
-    assert is_datum_restart_response(validation_error) is False
-    assert is_datum_restart_response(Response(
-        content="<h2>Changes Successful</h2>", status_code=200, media_type="text/html"
-    )) is False
 
 
 def test_knatum_browser_favicon_uses_existing_knots_pictogram():
@@ -793,7 +818,7 @@ def test_knatum_home_rewrites_upstream_knots_favicon(monkeypatch):
     assert "/old-favicon.png" not in response.text
 
 
-def test_datum_config_proxy_route_accepts_forwarded_public_origin(monkeypatch):
+def test_datum_namespaced_proxy_preserves_native_digest_uri_csrf_and_browser_origin(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
     from app import main
@@ -805,15 +830,11 @@ def test_datum_config_proxy_route_accepts_forwarded_public_origin(monkeypatch):
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return False
         async def request(self, method, url, **kwargs):
-            forwarded["method"] = method
-            forwarded["url"] = url
-            forwarded["content"] = kwargs.get("content")
-            return httpx.Response(
-                200,
-                headers={"content-type": "text/html"},
-                content="<main>DATUM CONFIG POST REACHED UPSTREAM</main>",
-                request=httpx.Request(method, url),
-            )
+            forwarded.update({"method": method, "url": url, "content": kwargs.get("content"),
+                              "headers": kwargs.get("headers", {})})
+            return httpx.Response(200, headers={"content-type": "text/html"},
+                                  content="<main>DATUM CONFIG POST REACHED UPSTREAM</main>",
+                                  request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
     with TestClient(main.app) as client:
@@ -822,16 +843,71 @@ def test_datum_config_proxy_route_accepts_forwarded_public_origin(monkeypatch):
             headers={
                 "Host": "10.21.21.72:8080",
                 "Origin": "http://192.168.1.208:8080",
+                "Referer": "http://192.168.1.208:8080/datum/config",
                 "X-Forwarded-Host": "192.168.1.208:8080",
                 "X-Forwarded-Proto": "http",
                 "Sec-Fetch-Site": "same-site",
                 "Content-Type": "application/x-www-form-urlencoded",
-                "Authorization": 'Digest username="admin", uri="/datum/config"',
+                "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
         )
     assert response.status_code == 200
     assert "DATUM CONFIG POST REACHED UPSTREAM" in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded["content"] == b"csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+    assert forwarded["headers"]["origin"] == "http://192.168.1.208:8080"
+    assert forwarded["headers"]["referer"] == "http://192.168.1.208:8080/datum/config"
+    assert forwarded["headers"]["authorization"] == 'Digest username="admin", uri="/config"'
+
+
+
+def test_datum_restart_continue_target_preserves_digest_uri_through_proxy(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded.update({"method": method, "url": url, "headers": kwargs.get("headers", {})})
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=b"DATUM_CONFIG_RETURNED",
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    digest_uri = "/config?knatum_continue=1"
+    with TestClient(main.app) as client:
+        response = client.get(
+            digest_uri,
+            headers={"Authorization": f'Digest username="admin", uri="{digest_uri}"'},
+        )
+
+    assert response.status_code == 200
+    assert "DATUM_CONFIG_RETURNED" in response.text
+    assert forwarded["method"] == "GET"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + digest_uri
+    assert forwarded["headers"]["authorization"] == f'Digest username="admin", uri="{digest_uri}"'
+
+
+def test_datum_restart_continue_rewrite_adds_nonempty_digest_query():
+    from app import main
+
+    restart_page = (
+        '<form action="/config" method="get" name="continue_form"><button>Continue</button></form>'
+        '<div>DATUM Gateway is restarting... Please wait.</div>'
+    )
+    rewritten = main.rewrite_datum_restart_continue_target(restart_page)
+
+    assert 'action="/config"' in rewritten
+    assert 'name="knatum_continue" value="1"' in rewritten
+    assert 'method="get"' in rewritten
+    assert "knatum_continue=1" not in rewritten.split("<form", 1)[1].split(">", 1)[0]

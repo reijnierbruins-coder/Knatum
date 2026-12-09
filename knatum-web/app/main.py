@@ -291,6 +291,32 @@ def inject_knatum_favicon(content: str) -> str:
     return link + content
 
 
+def rewrite_datum_restart_continue_target(content: str) -> str:
+    """Add a real GET form field so the browser preserves DATUM's Digest URI.
+
+    A GET form replaces any query string in its action with the serialized form
+    fields. Putting knatum_continue=1 in the action alone is therefore lost when
+    DATUM's native Continue form has no controls. A hidden field makes Chromium
+    submit /config?knatum_continue=1, which the proxy can forward unchanged.
+    """
+    if "DATUM Gateway is restarting" not in content:
+        return content
+    if re.search(r'name\s*=\s*["\']knatum_continue["\']', content, re.IGNORECASE):
+        return content
+
+    pattern = re.compile(
+        r'(<form\b[^>]*\baction\s*=\s*)(["\'])/config\2([^>]*>)',
+        re.IGNORECASE,
+    )
+
+    def add_continue_field(match: re.Match[str]) -> str:
+        opening = match.group(1) + match.group(2) + "/config" + match.group(2) + match.group(3)
+        if not re.search(r'\bmethod\s*=\s*["\']?get\b', opening, re.IGNORECASE):
+            return match.group(0)
+        return opening + '<input type="hidden" name="knatum_continue" value="1">'
+
+    return pattern.sub(add_continue_field, content, count=1)
+
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -300,8 +326,12 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
     headers["X-Forwarded-Prefix"] = prefix
     headers["X-Forwarded-Host"] = request.headers.get("host", "")
     headers["X-Forwarded-Proto"] = request.url.scheme
-    headers["Origin"] = upstream_base
-    headers["Referer"] = upstream_base + "/"
+    # DATUM validates its own per-process CSRF token and HTTP Digest credentials.
+    # Preserve the browser's real Origin/Referer instead of impersonating the
+    # upstream service; the Knots dashboard retains its existing proxy headers.
+    if prefix != "/datum":
+        headers["Origin"] = upstream_base
+        headers["Referer"] = upstream_base + "/"
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=False) as client:
             upstream = await client.request(request.method, target, headers=headers, content=await request.body())
@@ -329,6 +359,8 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
             decoded = inject_knatum_favicon(decoded)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
+            if "DATUM Gateway is restarting" in decoded:
+                decoded = rewrite_datum_restart_continue_target(decoded)
             if request.url.path == "/config" and "text/html" in content_type:
                 decoded = rewrite_datum_config_label(decoded)
                 decoded = rewrite_datum_config_style(decoded)
@@ -362,7 +394,12 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         response_headers["location"] = location
     cookie = upstream.headers.get("set-cookie")
     if cookie:
-        response_headers["set-cookie"] = cookie.replace("Path=/;", "Path=" + prefix + "/;")
+        # Keep DATUM's native cookie scope. Its pages intentionally retain
+        # root-level /config, /clients, /threads and /cmd authentication URIs.
+        response_headers["set-cookie"] = (
+            cookie if prefix == "/datum"
+            else cookie.replace("Path=/;", "Path=" + prefix + "/;")
+        )
     return Response(content, status_code=upstream.status_code, headers=response_headers)
 
 
@@ -455,8 +492,6 @@ async def knots_dashboard_websocket(path: str, websocket: WebSocket):
 
 @app.api_route("/datum", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_root(request: Request):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
     return RedirectResponse("/datum/", status_code=307)
 
 
@@ -492,161 +527,33 @@ async def datum_open():
     return HTMLResponse(page, headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
 
 
-def is_datum_restart_response(response: Response) -> bool:
-    """Recognise DATUM's native successful restart page, never its 302 error page."""
-    if response.status_code != 302:
-        return False
-    if "text/html" not in response.headers.get("content-type", "").lower():
-        return False
-    body = getattr(response, "body", b"")
-    if not body:
-        return False
-    page = body.decode("utf-8", errors="replace")
-    return bool(
-        re.search(
-            r"<title>\s*DATUM Gateway Configuration\s*-\s*Restarting\s*</title>",
-            page,
-            re.IGNORECASE,
-        )
-        and re.search(r"<h2>\s*Changes Successful\s*</h2>", page, re.IGNORECASE)
-    )
-
-
-def datum_restart_wait_response() -> HTMLResponse:
-    """Keep the user in the embedded dashboard until DATUM's own restart finishes."""
-    page = """<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="same-origin">
-  <title>DATUM configuration saved</title>
-  <style>
-    :root{color-scheme:dark}*{box-sizing:border-box}
-    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
-      background:#0b0e13;color:#edf2f7;font:16px/1.5 system-ui,sans-serif}
-    main{width:min(560px,100%);padding:28px;background:#151b24;
-      border:1px solid #2b3543;border-radius:16px}
-    p{color:#aab6c5}#state{color:#f0b35d;font-weight:650}
-    button{margin-top:12px;padding:11px 16px;border:0;border-radius:8px;
-      background:#a65d0d;color:white;font-weight:650;cursor:pointer}
-    a{color:#f0b35d}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>DATUM configuration saved</h1>
-    <p>DATUM is restarting its gateway to apply your changes. Knots and the rest of Knatum are left running.</p>
-    <p id="state" role="status" aria-live="polite">Waiting for DATUM to come back online…</p>
-    <p id="detail">This page will return to the DATUM dashboard automatically.</p>
-    <button id="retry" type="button" hidden>Check again</button>
-    <p><a href="/datum/">Open DATUM dashboard manually</a></p>
-  </main>
-  <script>
-    (() => {
-      const state = document.getElementById("state");
-      const detail = document.getElementById("detail");
-      const retry = document.getElementById("retry");
-      const started = Date.now();
-      let timer = null;
-      let checking = false;
-      async function check() {
-        if (checking) return;
-        checking = true;
-        retry.hidden = true;
-        state.textContent = "Checking DATUM…";
-        try {
-          const response = await fetch("/datum/", {
-            method: "GET",
-            cache: "no-store",
-            credentials: "same-origin",
-            headers: {"X-Knatum-Datum-Recovery": "1"}
-          });
-          const type = response.headers.get("content-type") || "";
-          if (response.ok && type.includes("text/html")) {
-            const markup = await response.text();
-            const normalized = markup.toLowerCase();
-            if ((normalized.includes("<html") || normalized.includes("<!doctype html")) && normalized.includes("datum")) {
-              state.textContent = "DATUM is back online. Returning to its dashboard…";
-              detail.textContent = "Your saved configuration is now active.";
-              window.location.replace("/datum/");
-              return;
-            }
-          }
-        } catch (_) {
-          // A short 502/connection refusal is expected while DATUM re-execs.
-        } finally {
-          checking = false;
-        }
-        if (Date.now() - started >= 120000) {
-          state.textContent = "DATUM has not responded yet.";
-          detail.textContent = "The save page is still safe to leave. You can retry or open the dashboard manually.";
-          retry.hidden = false;
-          return;
-        }
-        state.textContent = "DATUM is restarting. Checking again in a moment…";
-        timer = window.setTimeout(check, 2000);
-      }
-      retry.addEventListener("click", () => {
-        if (timer) window.clearTimeout(timer);
-        check();
-      });
-      // Give DATUM time to quiesce its HTTP listener before the first probe.
-      timer = window.setTimeout(check, 5000);
-    })();
-  </script>
-</body>
-</html>"""
-    return HTMLResponse(
-        page,
-        status_code=200,
-        headers={
-            "Cache-Control": "no-store, max-age=0",
-            "Pragma": "no-cache",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
 @app.api_route("/config", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_config_auth_route(request: Request):
-    """Preserve DATUM's protected /config URI and recover from its native restart page."""
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
-    response = await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "config")
-    if request.method == "POST" and is_datum_restart_response(response):
-        return datum_restart_wait_response()
-    return response
+    """Forward DATUM's native /config form, CSRF token, Digest auth and restart response."""
+    return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "config")
 
 
 @app.api_route("/clients", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_clients_auth_route(request: Request):
-    """Preserve DATUM's protected /clients URI for its native Digest authentication."""
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
+    """Forward DATUM's native /clients endpoint and its own authorization checks."""
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "clients")
 
 
 @app.api_route("/threads", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_threads_auth_route(request: Request):
-    """Preserve DATUM's protected /threads URI for native Digest authentication."""
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
+    """Forward DATUM's native /threads endpoint and its own authorization checks."""
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "threads")
 
 
 @app.api_route("/cmd", methods=["POST", "PUT", "PATCH", "OPTIONS"])
 async def datum_command_auth_route(request: Request):
-    """Preserve DATUM's protected command endpoint and Digest URI."""
-    if request.method != "OPTIONS":
-        same_origin(request)
+    """Forward DATUM's native /cmd CSRF token and Digest authorization unchanged."""
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", "cmd")
 
 
 @app.api_route("/datum/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def datum_proxy(path: str, request: Request):
-    if request.method not in ("GET", "HEAD", "OPTIONS"):
-        same_origin(request)
+    # Mutating DATUM endpoints enforce their own CSRF tokens and Digest auth.
     return await reverse_proxy(request, DATUM_DASHBOARD_URL, "/datum", path)
 
 

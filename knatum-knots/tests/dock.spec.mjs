@@ -5,8 +5,12 @@ try {
   const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
   const page = await context.newPage()
   const browserErrors = []
+  const datumResponses = []
   page.on('response', response => {
     const path = new URL(response.url()).pathname
+    if (path === '/config' || path === '/datum/config') {
+      datumResponses.push({method: response.request().method(), status: response.status(), url: response.url(), location: response.headers()['location'] || null, wwwAuthenticate: response.headers()['www-authenticate'] || null})
+    }
     if (response.status() >= 400 && !(response.status() === 401 && path === '/config')) browserErrors.push('HTTP ' + response.status() + ' ' + response.url())
   })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
@@ -71,7 +75,7 @@ try {
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
   const payoutAddress = datumFrame.locator('#mining_pool_address')
-  await payoutAddress.fill('bc1qtestpayoutaddress')
+  await payoutAddress.fill('1BoatSLRHtKNngkdXEeobR76b53LETtpyT')
   const payoutFieldColors = await payoutAddress.evaluate(element => {
     const style = getComputedStyle(element)
     return {background: style.backgroundColor, color: style.color}
@@ -95,6 +99,51 @@ try {
   const rentedRigLabelText = await rentedRigLabel.evaluate(element => element.innerText)
   if (!rentedRigLabelText.includes('minimum difficulty\n(work stays committed at the minimum; recommended for rented rigs)')) throw new Error('DATUM rented-rig explanation must begin on a new line: ' + JSON.stringify(rentedRigLabelText))
 
+  // An address-only change is saved without restarting the Gateway.
+  const addressPost = page.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
+  const addressReload = page.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
+  await datumFrame.getByRole('button', {name: 'Save'}).click()
+  await Promise.all([addressPost, addressReload])
+  const savedAddress = await datumFrame.locator('#mining_pool_address').inputValue()
+  if (savedAddress !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') throw new Error('DATUM native save did not persist the submitted payout address: ' + savedAddress)
+  await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration after save')
+
+  // Changing the pool host is a native restart-triggering setting. DATUM's
+  // original restart page and Continue form must pass through unchanged.
+  await datumFrame.locator('#datum_pool_port').fill('28916')
+  const restartPost = page.waitForResponse(response =>
+    response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
+  await datumFrame.getByRole('button', {name: 'Save'}).click()
+  await restartPost
+  await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
+  await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
+  // Continue performs a top-level navigation inside the iframe. Do not depend
+  // on observing Chromium's intermediate HTTP Digest challenge/retry as a single
+  // response event; wait for DATUM's authenticated configuration form to return.
+  const reloadedPoolPort = datumFrame.locator('#datum_pool_port')
+  const continueResponse = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/config'
+      && url.searchParams.get('knatum_continue') === '1'
+      && response.request().method() === 'GET'
+      && response.status() === 200
+  }, {timeout: 30000})
+  await datumFrame.getByRole('button', {name: 'Continue'}).click()
+  await continueResponse
+  try {
+    await reloadedPoolPort.waitFor({state: 'visible', timeout: 30000})
+  } catch (error) {
+    const frameState = await datumFramePage.evaluate(() => ({url: location.href, title: document.title, body: document.body?.innerText?.slice(0, 1800) || ''})).catch(e => ({evaluationError: e.message}))
+    throw new Error('DATUM Continue did not return to the authenticated config form. Frame state: ' + JSON.stringify(frameState) + '\\nDATUM responses: ' + JSON.stringify(datumResponses) + '\\nBrowser errors: ' + browserErrors.join('\\n') + '\\nOriginal error: ' + error.message)
+  }
+  const savedPoolHost = await datumFrame.locator('#datum_pool_port').inputValue()
+  if (savedPoolHost !== '28916') throw new Error('DATUM restart did not reload the saved pool port: ' + savedPoolHost)
+  if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') {
+    throw new Error('DATUM restart did not preserve the saved payout address')
+  }
+
   // The same browser credentials and native page layout must work across every DATUM admin page and action.
   await datumFramePage.goto(new URL('/clients', baseUrl).toString())
   await datumFramePage.waitForURL(url => url.pathname === '/clients', {timeout: 30000})
@@ -103,7 +152,7 @@ try {
   await datumFramePage.waitForURL(url => url.pathname === '/threads', {timeout: 30000})
   await assertNativeDatumLayout('DATUM_ADMIN_PAGE_TEST', 'threads')
   const commandStatus = await datumFrame.locator('body').evaluate(async () => {
-    const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
+    const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=knatum-ci-native-csrf-token'})
     return response.status
   })
   if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
