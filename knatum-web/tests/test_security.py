@@ -550,7 +550,7 @@ def test_datum_config_form_keeps_native_csrf_field_and_original_post_target(monk
     with TestClient(main.app) as client:
         response = client.get("/config", headers={"Authorization": digest})
     assert response.status_code == 200
-    assert 'action="/config?knatum_continue=1"' in response.text or "action='/config?knatum_continue=1'" in response.text
+    assert 'action="/config"' in response.text or "action='/config'" in response.text
     assert 'name="csrf" value="datum-native-token"' in response.text or "name='csrf' value='datum-native-token'" in response.text
 
 def test_datum_config_input_theme_keeps_address_field_dark():
@@ -662,7 +662,7 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
     assert "DATUM Gateway is restarting" in response.text
     assert "setTimeout(function()" in response.text
     assert 'href="/datum/"' in response.text
-    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'action="/config?knatum_continue=1"' in response.text or "action='/config?knatum_continue=1'" in response.text
     assert "DATUM configuration saved" not in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
