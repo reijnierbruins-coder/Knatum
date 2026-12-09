@@ -242,6 +242,16 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
 
+def rewrite_datum_miner_endpoint_label(content: str) -> str:
+    """Normalize DATUM's miner endpoint heading to Knatum's requested wording."""
+    return re.sub(
+        r"Point\\s+Your\\s+Miner\\s+At\\s*:",
+        "Point your miner at:",
+        content,
+        flags=re.IGNORECASE,
+    )
+
+
 def rewrite_datum_config_label(content: str) -> str:
     """Put the rented-rig explanation on its own line in DATUM's config form."""
     original = (
@@ -358,6 +368,7 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
         if prefix == "" and request.url.path == "/" and is_html and decoded:
             decoded = inject_knatum_favicon(decoded)
         if prefix == "/datum" and should_rewrite_text and decoded:
+            decoded = rewrite_datum_miner_endpoint_label(decoded)
             decoded = rewrite_datum_root_paths(decoded, prefix)
             if "DATUM Gateway is restarting" in decoded:
                 decoded = rewrite_datum_restart_continue_target(decoded)
