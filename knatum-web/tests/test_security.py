@@ -577,7 +577,7 @@ def test_datum_config_restart_returns_to_status_after_service_recovers(monkeypat
 
     assert response.status_code == 200
     assert "DATUM configuration saved" in response.text
-    assert "fetch(\\"/datum/\\"" in response.text
+    assert 'fetch("/datum/"' in response.text
     assert 'window.location.replace("/datum/")' in response.text
     assert "120000" in response.text
     assert response.headers["cache-control"].startswith("no-store")
