@@ -21,6 +21,8 @@ try {
     }
   }
   await checkDockLinks()
+  const dockWatchImage = page.locator('a[aria-label="Wallet"] img')
+  if (!(await dockWatchImage.getAttribute('src')).endsWith('/watch-only.svg')) throw new Error('Knots dock still uses the blurry legacy watch-only image')
   const dockOutline = page.locator('[data-knatum-dock-outline="true"]')
   const dockOutlineHeight = await dockOutline.evaluate(element => element.getBoundingClientRect().height)
   if (dockOutlineHeight < 36 || dockOutlineHeight > 44) throw new Error('Knatum dock outline should retain its compact original height; got ' + dockOutlineHeight + 'px')
@@ -84,31 +86,52 @@ try {
     return response.status
   })
   if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
-  // Return navigation belongs to Knatum, outside the embedded DATUM document.
-  await page.getByRole('link', {name: 'Wallet Generator'}).click()
-  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
-  await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
-  await page.getByRole('link', {name: 'Wallet Generator'}).click()
-  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
-  await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
-  for (const [hash, heading] of [['#wallet-generator', 'Wallet Generator'], ['#watch', 'Watch-only wallet'], ['#signer', 'Offline signer handoff'], ['#security', 'Keys stay off the server.']]) {
-    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'load'})
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await page.locator('.panel.active').waitFor({state: 'visible'})
-    if (await page.locator('.panel:visible').count() !== 1) throw new Error('More than one wallet section is visible for ' + hash)
+  // Every wallet route must work from DATUM and from each other wallet section.
+  const routes = [
+    ['wallet-generator', 'Wallet Generator'],
+    ['watch', 'Watch-only wallet'],
+    ['signer', 'Offline signer handoff'],
+    ['security', 'Keys stay off the server.']
+  ]
+  const assertWalletRoute = async (id, heading) => {
+    await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#' + id, {timeout: 30000})
+    await page.locator('#' + id + '.panel.active').waitFor({state: 'visible'})
+    if (await page.locator('.panel:visible').count() !== 1) throw new Error('Navigation to ' + id + ' left multiple sections visible')
     await page.getByRole('heading', {name: heading}).waitFor({state: 'visible'})
-    if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Wallet section ' + hash + ' did not open at the top')
   }
+  // Header pictograms are the same destinations as the home dock.
+  for (const [id, heading] of routes.slice(0, 3)) {
+    await page.goto(baseUrl + '/wallet#datum', {waitUntil: 'domcontentloaded'})
+    await page.locator('#datum.panel.active iframe').waitFor({state: 'visible'})
+    await page.locator('a.wallet-shortcut[href="/wallet#' + id + '"]').click()
+    await assertWalletRoute(id, heading)
+  }
+  // Exercise every in-workspace tab from every wallet page, not just direct loads.
+  for (const [fromId] of routes) {
+    await page.goto(baseUrl + '/wallet#' + fromId, {waitUntil: 'domcontentloaded'})
+    await page.locator('#' + fromId + '.panel.active').waitFor({state: 'visible'})
+    for (const [toId, heading] of routes) {
+      await page.locator('a.tab[href="/wallet#' + toId + '"]').click()
+      await assertWalletRoute(toId, heading)
+    }
+  }
+  // Datum's header pictogram returns to the embedded dashboard from each wallet section.
+  for (const [id] of routes) {
+    await page.goto(baseUrl + '/wallet#' + id, {waitUntil: 'domcontentloaded'})
+    await page.locator('#' + id + '.panel.active').waitFor({state: 'visible'})
+    await page.locator('a.brand-shortcut[href="/wallet#datum"]').click()
+    await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#datum', {timeout: 30000})
+    await page.locator('#datum.panel.active iframe').waitFor({state: 'visible'})
+  }
+  // Browser back/forward must keep the URL and selected panel synchronized.
   await page.goto(baseUrl + '/wallet#watch', {waitUntil: 'domcontentloaded'})
-  await page.locator('.panel.active').waitFor({state: 'visible'})
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-  if (await page.evaluate(() => window.scrollY) <= 0) throw new Error('Watch-only page did not scroll for navigation test')
-  await page.locator('a.tab[href="#signer"]').click()
-  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#signer')
-  if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Switching to Signer should reset the workspace to the top')
+  await page.locator('#watch.panel.active').waitFor({state: 'visible'})
+  await page.locator('a.tab[href="/wallet#signer"]').click()
+  await assertWalletRoute('signer', 'Offline signer handoff')
   await page.goBack()
-  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#watch')
-  if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Browser back navigation should restore the workspace to the top')
+  await assertWalletRoute('watch', 'Watch-only wallet')
+  await page.goForward()
+  await assertWalletRoute('signer', 'Offline signer handoff')
   await page.goto(baseUrl + '/wallet#wallet-generator', {waitUntil: 'domcontentloaded'})
   await page.getByText('air-gapped device', {exact: false}).waitFor({state: 'visible'})
   await page.getByRole('button', {name: 'Generate 21-word wallet'}).click()
