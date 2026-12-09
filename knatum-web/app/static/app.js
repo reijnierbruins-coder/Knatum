@@ -44,24 +44,20 @@ function scrollWorkspaceToTop(){const reset=()=>{window.scrollTo({top:0,left:0,b
 function activateTab(tabId){if(!tabId||!$(tabId)||!$(tabId).classList.contains("panel"))return;document.querySelectorAll(".tab").forEach(link=>{const active=link.dataset.tab===tabId;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});document.querySelectorAll(".panel").forEach(panel=>panel.classList.toggle("active",panel.id===tabId));}
 function setupTabs(){
  history.scrollRestoration="manual";
- document.querySelectorAll(".tab,.wallet-shortcut,.brand-shortcut").forEach(link=>link.addEventListener("click",event=>{
-  const tabId=link.dataset.tab;
-  if(!tabId)return;
-  event.preventDefault();
-  const target=new URL(link.href,location.href);
-  if(target.pathname!==location.pathname){location.assign(target.href);return;}
-  activateTab(tabId);
-  history.pushState(null,"",target.pathname+target.search+target.hash);
+ // Keep navigation as real same-origin anchors. Let the browser update the URL
+ // and hash, then synchronize the visible panel from that URL. This avoids
+ // click-handler interception desynchronizing the header shortcuts and tabs.
+ const activateFromLocation=()=>{
+  const id=location.hash.slice(1);
+  activateTab(id&&$(id)?.classList.contains("panel")?id:"watch");
   scrollWorkspaceToTop();
- }));
- const activateFromHash=()=>{const id=location.hash.slice(1);if(id)activateTab(id);scrollWorkspaceToTop();};
- window.addEventListener("hashchange",activateFromHash);
- window.addEventListener("popstate",activateFromHash);
+ };
+ window.addEventListener("hashchange",activateFromLocation);
+ window.addEventListener("popstate",activateFromLocation);
  window.addEventListener("pageshow",scrollWorkspaceToTop);
  const datumFrame=document.querySelector("#datum iframe");
  if(datumFrame){const resetDatumFrame=()=>{try{const frameWindow=datumFrame.contentWindow;frameWindow.history.scrollRestoration="manual";frameWindow.scrollTo(0,0);}catch{}};datumFrame.addEventListener("load",resetDatumFrame);if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();}
- if(location.hash)activateTab(location.hash.slice(1));else activateTab("watch");
- scrollWorkspaceToTop();
+ activateFromLocation();
 }
 function buildBranchScan(branch,rangeEnd,unspents){const addresses=Array.from({length:rangeEnd+1},(_,index)=>({...derive(branch,index),history:[],unspent:[]}));for(const u of unspents.filter(item=>item.branch===branch)){const address=addresses[u.index];if(address)address.unspent.push({tx_hash:u.txid,tx_pos:u.vout,value:u.value_sats,height:u.height,confirmations:u.confirmations,coinbase:u.coinbase,scriptPubKey:u.script_pub_key});}const used=addresses.filter(address=>address.unspent.length);return {addresses,lastUsed:used.length?Math.max(...used.map(address=>address.index)):-1,transactions:{}};}
 function renderWallet(){
