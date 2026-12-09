@@ -12,6 +12,7 @@ NONCE = "knatum-ci-datum-nonce"
 USERNAME = "admin"
 PASSWORD = "datum-ci-password"
 CSRF_TOKEN = "knatum-ci-native-csrf-token"
+SAVED_ADDRESS = ""
 
 
 def digest(value: str) -> str:
@@ -67,28 +68,42 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def config_page(self) -> bytes:
+        return f"""<!doctype html><html><head><title>DATUM Configuration</title>
+<link rel='stylesheet' href='./assets/style.css'></head><body>
+<div class='container'><div class='header'><h1>DATUM</h1></div>
+<div class='menu-container'><a href='/'>Status</a><a href='/config'>Config</a>
+<a href='/clients'>Clients</a><a href='/threads'>Threads</a><a href='/coinbaser'>Coinbaser</a></div></div>
+<form action='/config' method='post'><input type='hidden' name='csrf' value='{CSRF_TOKEN}'>
+<div class='tables-container'><div class='table-wrapper'><div class='table-container'>
+<main>DATUM_CONFIG_TEST</main>
+<div class='flex-row'><label for='mining_pool_address' class='label'>Bitcoin Address:</label>
+<input maxlength='100' name='mining_pool_address' id='mining_pool_address' value='{SAVED_ADDRESS}'></div>
+<div class='flex-row'><input type='checkbox' id='stratum_vardiff_below_pool_min'>
+<label for='stratum_vardiff_below_pool_min' class='label' style='flex:1'>Serve miners below the pool's minimum difficulty (work stays committed at the minimum; recommended for rented rigs)</label></div>
+<button>Save</button></div></div></div></form></body></html>""".encode()
+
+    def admin_page(self) -> bytes:
+        return b"""<!doctype html><html><head><link rel='stylesheet' href='./assets/style.css'></head>
+<body><div class='container'><div class='header'><h1>DATUM</h1></div>
+<div class='menu-container'><a href='/'>Status</a><a href='/config'>Config</a>
+<a href='/clients'>Clients</a><a href='/threads'>Threads</a><a href='/coinbaser'>Coinbaser</a></div></div>
+<div class='tables-container'><div class='table-wrapper'><div class='table-container'>
+<main>DATUM_ADMIN_PAGE_TEST</main></div></div></div></body></html>"""
+
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path in {"/config", "/clients", "/threads", "/cmd"}:
             if not self.authorized(path):
                 self.challenge()
                 return
-            if path == "/cmd":
+            if path == "/config":
+                self.send_body(200, "text/html; charset=utf-8", self.config_page())
+            elif path == "/cmd":
                 self.send_body(200, "application/json", b'{"authenticated":true}')
-            elif path == "/config":
-                page = (
-                    "<!doctype html><html><head><title>DATUM Configuration</title>"
-                    "<link rel='stylesheet' href='./assets/style.css'></head><body>"
-                    "<form action='/config' method='post'>"
-                    f"<input type='hidden' name='csrf' value='{CSRF_TOKEN}'>"
-                    "<input name='mining_pool_address' value=''>"
-                    "<button>Save</button></form></body></html>"
-                ).encode()
-                self.send_body(200, "text/html; charset=utf-8", page)
             else:
-                self.send_body(200, "text/html; charset=utf-8", b"<!doctype html><html><body>DATUM_ADMIN_PAGE_TEST</body></html>")
+                self.send_body(200, "text/html; charset=utf-8", self.admin_page())
             return
-
         if path == "/assets/style.css":
             self.send_body(200, "text/css; charset=utf-8", b"body { background-color: rgb(10, 20, 30); color: rgb(240, 240, 240); }")
             return
@@ -102,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:
+        global SAVED_ADDRESS
         path = urlsplit(self.path).path
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
@@ -113,17 +129,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.challenge()
                 return
             if path == "/config":
+                SAVED_ADDRESS = fields.get("mining_pool_address", [""])[0]
                 page = b"""<!doctype html><html><head>
 <title>DATUM Gateway Configuration - Restarting</title>
 <link rel='stylesheet' href='./assets/style.css'></head><body>
+<div class='container'><div class='header'><h1>DATUM</h1></div>
+<div class='menu-container'><a href='/'>Status</a><a href='/config'>Config</a>
+<a href='/clients'>Clients</a><a href='/threads'>Threads</a><a href='/coinbaser'>Coinbaser</a></div></div>
+<div class='tables-container'><div class='table-wrapper'><div class='table-container'>
 <h2>Changes Successful</h2>
 <div>DATUM Gateway is restarting... Please wait a few seconds before continuing.</div>
 <form action='/config' method='get' name='continue_form'><button>Continue</button></form>
+</div></div></div>
 <script>setTimeout(function(){document.continue_form.submit();},10000);</script>
 </body></html>"""
                 self.send_body(302, "text/html; charset=utf-8", page)
             else:
-                self.send_body(302, "text/html; charset=utf-8", b"DATUM command accepted", {"Location": "/threads"})
+                self.send_body(200, "application/json", b'{"command":"accepted"}')
             return
         self.do_GET()
 
