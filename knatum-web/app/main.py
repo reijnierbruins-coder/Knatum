@@ -768,7 +768,7 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
     if not wallet_info.get("descriptors", False):
         raise HTTPException(status_code=500, detail="Safety check failed: wallet is not descriptor-based.")
     processed_height = int((wallet_info.get("lastprocessedblock") or {}).get("height", -1))
-    if requests or processed_height < height:
+    if not requests and processed_height < height:
         rpc("rescanblockchain", [rescan_start, height], timeout=900, wallet=wallet_name)
 
     wallet_info = rpc("getwalletinfo", wallet=wallet_name)
