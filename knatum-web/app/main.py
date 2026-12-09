@@ -45,11 +45,11 @@ app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
 
 @app.get("/favicon.ico", include_in_schema=False)
 def knatum_favicon():
-    """Serve the existing Knettermans Knots pictogram as the browser-tab icon."""
+    """Serve an SVG browser favicon containing the existing Knots pictogram."""
     return FileResponse(
-        STATIC / "logos" / "knots.jpg",
-        media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
+        STATIC / "logos" / "knots-favicon.svg",
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"},
     )
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
@@ -71,6 +71,8 @@ def _origin_matches_host(origin: str, host: str) -> bool:
         ):
             return False
         scheme = parsed_origin.scheme.lower()
+        if scheme_hint and (scheme_hint not in {"http", "https"} or scheme != scheme_hint):
+            return False
         origin_port = parsed_origin.port or (443 if scheme == "https" else 80)
         host_port = parsed_host.port or (443 if scheme == "https" else 80)
         return (
@@ -83,17 +85,18 @@ def _origin_matches_host(origin: str, host: str) -> bool:
 
 
 def same_origin(request: Request) -> None:
-    """Reject cross-site mutations without mistaking same-site metadata for CSRF.
+    """Validate browser Origin against the public host preserved by Umbrel.
 
-    Browser Origin is the strongest signal when it matches the request Host.
-    Umbrel may rewrite Host to an internal app-proxy address; in that case we
-    accept only an explicit Fetch Metadata same-origin classification. We do
-    not trust X-Forwarded-Host here because arbitrary clients can supply it
-    unless the deployment's proxy trust boundary is configured separately.
+    Umbrel's app proxy can replace Host with the internal app-container address.
+    In that deployment, X-Forwarded-Host is the public authority the browser
+    actually addressed. Accept it only with browser Fetch Metadata that is
+    same-origin or same-site, and still reject every explicit cross-site POST.
     """
     origin = request.headers.get("origin", "").strip()
     host = request.headers.get("host", "").strip()
     fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+    forwarded_host = request.headers.get("x-forwarded-host", "").split(",", 1)[0].strip()
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
 
     if fetch_site == "cross-site":
         raise HTTPException(status_code=403, detail="Same-origin request required")
@@ -101,12 +104,27 @@ def same_origin(request: Request) -> None:
     if origin and host and _origin_matches_host(origin, host):
         return
 
-    # Umbrel's reverse proxy can replace the public Host with an internal
-    # service address. Fetch Metadata is browser-generated and distinguishes
-    # a genuinely same-origin request from a sibling/cross-site form submit.
+    # Host may be rewritten by Umbrel. In that case the Origin must match
+    # the public authority forwarded by its app proxy; same-site alone is
+    # never enough to authorize a mutation.
+    if (
+        origin
+        and forwarded_host
+        and fetch_site in {"same-origin", "same-site"}
+        and _origin_matches_host(origin, forwarded_host, forwarded_proto or None)
+    ):
+        return
+
+    # Retain the narrow same-origin fallback for Umbrel proxy versions that
+    # rewrite Host but do not provide X-Forwarded-Host.
     if origin and fetch_site == "same-origin":
         return
 
+    logger.warning(
+        "Rejected state-changing request: path=%s host=%s origin=%s forwarded_host=%s "
+        "forwarded_proto=%s fetch_site=%s",
+        request.url.path, host, origin, forwarded_host, forwarded_proto, fetch_site,
+    )
     raise HTTPException(status_code=403, detail="Same-origin request required")
 
 
@@ -258,6 +276,21 @@ def rewrite_datum_config_style(content: str) -> str:
     return style + content
 
 
+def inject_knatum_favicon(content: str) -> str:
+    """Replace upstream Knots favicon declarations with Knatum's own pictogram."""
+    content = re.sub(
+        r"<link\\b(?=[^>]*\\brel\\s*=\\s*[\"'](?:shortcut\\s+)?icon[\"'])[^>]*>",
+        "",
+        content,
+        flags=re.IGNORECASE,
+    )
+    link = '<link rel="icon" type="image/svg+xml" href="/knatum-assets/logos/knots-favicon.svg?v=0.1.29">'
+    head = re.search(r"</head\\s*>", content, re.IGNORECASE)
+    if head:
+        return content[:head.start()] + link + content[head.start():]
+    return link + content
+
+
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
     if request.url.query:
@@ -290,6 +323,10 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace('href="' + root, 'href="' + prefix + root)
                 decoded = decoded.replace('src="' + root, 'src="' + prefix + root)
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
+        # The root route intentionally displays the upstream Knots UI. Override
+        # its upstream favicon too; editing only /wallet leaves the active tab unchanged.
+        if prefix == "" and request.url.path == "/" and is_html and decoded:
+            decoded = inject_knatum_favicon(decoded)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
             if request.url.path == "/config" and "text/html" in content_type:
