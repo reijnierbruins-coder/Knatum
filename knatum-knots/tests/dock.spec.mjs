@@ -24,7 +24,7 @@ try {
   const dockOutline = page.locator('[data-knatum-dock-outline="true"]')
   const dockOutlineHeight = await dockOutline.evaluate(element => element.getBoundingClientRect().height)
   if (dockOutlineHeight < 36 || dockOutlineHeight > 44) throw new Error('Knatum dock outline should retain its compact original height; got ' + dockOutlineHeight + 'px')
-  for (const href of ['/knatum-assets/logos/datum.jpg', '/knatum-assets/logos/watch-only.webp', '/knatum-assets/logos/offline-signer.webp', '/knatum-assets/logos/wallet-generator.webp']) {
+  for (const href of ['/knatum-assets/logos/datum.jpg', '/knatum-assets/logos/watch-only.svg', '/knatum-assets/logos/offline-signer.webp', '/knatum-assets/logos/wallet-generator.webp']) {
     const response = await page.request.get(new URL(href, baseUrl).toString())
     if (!response.ok()) throw new Error('Dock logo failed to load: ' + href)
   }
@@ -40,6 +40,7 @@ try {
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
   const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
   if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
+  if (await datumFramePage.evaluate(() => history.scrollRestoration) !== 'manual') throw new Error('DATUM frame must disable browser scroll restoration')
   if (await page.locator('.dashboard-panel-toolbar').count()) throw new Error('Duplicate floating Datum toolbar is still present')
   await datumFrame.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
   if (!(await datumFrame.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
@@ -65,6 +66,7 @@ try {
     if (stylesheet !== '/datum/assets/style.css') throw new Error('DATUM ' + pageName + ' stylesheet path was not rewritten: ' + stylesheet)
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
+  if (await datumFramePage.evaluate(() => window.scrollY) > 1) throw new Error('DATUM configuration should open at the top')
   const rentedRigLabel = datumFrame.locator('label[for="stratum_vardiff_below_pool_min"]')
   await rentedRigLabel.waitFor({state: 'visible'})
   const rentedRigLabelText = await rentedRigLabel.evaluate(element => element.innerText)
@@ -90,11 +92,23 @@ try {
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
   await page.getByRole('heading', {name: 'Wallet Generator'}).waitFor({state: 'visible'})
   for (const [hash, heading] of [['#wallet-generator', 'Wallet Generator'], ['#watch', 'Watch-only wallet'], ['#signer', 'Offline signer handoff'], ['#security', 'Keys stay off the server.']]) {
-    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'domcontentloaded'})
+    await page.goto(baseUrl + '/wallet' + hash, {waitUntil: 'load'})
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await page.locator('.panel.active').waitFor({state: 'visible'})
     if (await page.locator('.panel:visible').count() !== 1) throw new Error('More than one wallet section is visible for ' + hash)
     await page.getByRole('heading', {name: heading}).waitFor({state: 'visible'})
+    if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Wallet section ' + hash + ' did not open at the top')
   }
+  await page.goto(baseUrl + '/wallet#watch', {waitUntil: 'domcontentloaded'})
+  await page.locator('.panel.active').waitFor({state: 'visible'})
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  if (await page.evaluate(() => window.scrollY) <= 0) throw new Error('Watch-only page did not scroll for navigation test')
+  await page.locator('a.tab[href="#signer"]').click()
+  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#signer')
+  if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Switching to Signer should reset the workspace to the top')
+  await page.goBack()
+  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#watch')
+  if (await page.evaluate(() => window.scrollY) > 1) throw new Error('Browser back navigation should restore the workspace to the top')
   await page.goto(baseUrl + '/wallet#wallet-generator', {waitUntil: 'domcontentloaded'})
   await page.getByText('air-gapped device', {exact: false}).waitFor({state: 'visible'})
   await page.getByRole('button', {name: 'Generate 21-word wallet'}).click()
