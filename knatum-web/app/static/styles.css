@@ -45,3 +45,13 @@ main:has(.dashboard-panel.active)>.tabs{display:none}
 /* The single Knatum top bar remains visible above the embedded dashboard. */
 .dashboard-panel iframe{height:calc(100vh - 54px);min-height:560px}
 @media(max-width:700px){.dashboard-panel iframe{height:calc(100vh - 48px);min-height:520px}}
+
+
+/* Android-parity wallet history and additional balance rows */
+.wallet-extra-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1;margin-top:8px}
+.wallet-extra-balances>div{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--border,#333);border-radius:10px}
+.history-row{display:flex;flex-direction:column;gap:5px;padding:12px;border-bottom:1px solid var(--border,#333);overflow-wrap:anywhere}
+.history-row:last-child{border-bottom:0}
+.history-row small{color:var(--muted,#999)}
+.history-row code{font-size:11px;word-break:break-all}
+@media(max-width:520px){.wallet-extra-balances{grid-template-columns:1fr}}
