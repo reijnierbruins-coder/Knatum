@@ -54,8 +54,8 @@ def knatum_favicon():
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
-def _origin_matches_host(origin: str, host: str) -> bool:
-    """Compare a browser Origin with Host, including explicit/default ports."""
+def _origin_matches_host(origin: str, host: str, scheme_hint: str | None = None) -> bool:
+    """Compare a browser Origin with a host authority, including default ports."""
     try:
         parsed_origin = urlsplit(origin)
         parsed_host = urlsplit("//" + host)
