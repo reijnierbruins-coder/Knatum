@@ -486,7 +486,8 @@ def datum_restart_wait_response() -> HTMLResponse:
           const type = response.headers.get("content-type") || "";
           if (response.ok && type.includes("text/html")) {
             const markup = await response.text();
-            if (/<html[\s>]|<!doctype\s+html/i.test(markup) && /datum/i.test(markup)) {
+            const normalized = markup.toLowerCase();
+            if ((normalized.includes("<html") || normalized.includes("<!doctype html")) && normalized.includes("datum")) {
               state.textContent = "DATUM is back online. Returning to its dashboard…";
               detail.textContent = "Your saved configuration is now active.";
               window.location.replace("/datum/");
