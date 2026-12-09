@@ -5,10 +5,15 @@ from starlette.requests import Request
 from app.main import same_origin
 
 
-def _request(origin: str, host: str = "umbrel.local", fetch_site: str | None = None) -> Request:
+def _request(origin: str, host: str = "umbrel.local", fetch_site: str | None = None,
+             forwarded_host: str | None = None, forwarded_proto: str | None = None) -> Request:
     headers = [(b"origin", origin.encode()), (b"host", host.encode())]
     if fetch_site:
         headers.append((b"sec-fetch-site", fetch_site.encode()))
+    if forwarded_host:
+        headers.append((b"x-forwarded-host", forwarded_host.encode()))
+    if forwarded_proto:
+        headers.append((b"x-forwarded-proto", forwarded_proto.encode()))
     return Request({
         "type": "http",
         "method": "POST",
@@ -693,3 +698,63 @@ def test_knatum_browser_favicon_uses_existing_knots_pictogram():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/jpeg")
     assert response.content == (static / "logos" / "knots.jpg").read_bytes()
+
+
+def test_same_site_origin_matches_umbrel_forwarded_public_host():
+    same_origin(_request(
+        "http://192.168.1.208:8080",
+        host="10.21.21.72:8080",
+        fetch_site="same-site",
+        forwarded_host="192.168.1.208:8080",
+        forwarded_proto="http",
+    ))
+
+
+def test_same_site_request_with_wrong_forwarded_host_is_rejected():
+    with pytest.raises(HTTPException) as exc:
+        same_origin(_request(
+            "http://attacker.example",
+            host="10.21.21.72:8080",
+            fetch_site="same-site",
+            forwarded_host="192.168.1.208:8080",
+            forwarded_proto="http",
+        ))
+    assert exc.value.status_code == 403
+
+
+def test_cross_site_is_rejected_even_when_forwarded_host_matches():
+    with pytest.raises(HTTPException) as exc:
+        same_origin(_request(
+            "http://192.168.1.208:8080",
+            host="10.21.21.72:8080",
+            fetch_site="cross-site",
+            forwarded_host="192.168.1.208:8080",
+            forwarded_proto="http",
+        ))
+    assert exc.value.status_code == 403
+
+
+def test_knatum_favicon_overrides_upstream_knots_dashboard_icon():
+    from app.main import inject_knatum_favicon
+
+    upstream = (
+        '<!doctype html><html><head><link rel="icon" href="/old-knots-icon.png">'
+        '<title>Knots</title></head><body></body></html>'
+    )
+    rewritten = inject_knatum_favicon(upstream)
+    assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in rewritten
+    assert "/old-knots-icon.png" not in rewritten
+    assert rewritten.count('rel="icon"') == 1
+
+
+def test_favicon_endpoint_serves_svg_pictogram():
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    asset = Path(__file__).resolve().parents[1] / "app" / "static" / "logos" / "knots-favicon.svg"
+    with TestClient(app) as client:
+        response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.content == asset.read_bytes()
