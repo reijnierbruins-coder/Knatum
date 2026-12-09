@@ -822,7 +822,12 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         item["value_sats"] = int(Decimal(str(item.get("amount", 0))) * Decimal(100_000_000))
         item["branch"] = address_map.get(item.get("address"), {}).get("branch", -1)
         item["index"] = address_map.get(item.get("address"), {}).get("index", -1)
-        item["script_pub_key"] = item.get("scriptPubKey", {}).get("hex", "")
+        script_pub_key = item.get("scriptPubKey", "")
+        # Bitcoin Core/Knots listunspent returns scriptPubKey as a hex string,
+        # not the gettxout-style {"hex": ...} object.
+        if isinstance(script_pub_key, dict):
+            script_pub_key = script_pub_key.get("hex", "")
+        item["script_pub_key"] = script_pub_key if isinstance(script_pub_key, str) else ""
         item["height"] = int(item.get("height", 0))
         item["coinbase"] = bool(item.get("generated", False))
         item["spendable"] = bool(item.get("spendable", False))
