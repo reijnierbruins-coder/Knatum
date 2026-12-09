@@ -2,14 +2,14 @@ import main
 
 
 def test_datum_miner_endpoint_heading_uses_requested_wording():
-    source = '<div>Point Your Miner At: stratum+tcp://192.168.50.23:24338</div>'
+    source = '<div>Point Your Miner At: stratum+tcp://192.168.50.23:23338</div>'
     assert main.rewrite_datum_miner_endpoint_label(source) == (
         '<div>Point your miner at: stratum+tcp://192.168.50.23:24338</div>'
     )
 
 
 def test_datum_miner_endpoint_heading_is_case_insensitive():
-    source = '<div>POINT YOUR MINER AT: stratum+tcp://10.0.0.8:24338</div>'
+    source = '<div>POINT YOUR MINER AT: stratum+tcp://10.0.0.8:23338</div>'
     assert main.rewrite_datum_miner_endpoint_label(source) == (
         '<div>Point your miner at: stratum+tcp://10.0.0.8:24338</div>'
     )
