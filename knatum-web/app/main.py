@@ -812,6 +812,12 @@ def broadcast_tx(body: BroadcastRequest, request: Request):
         raise HTTPException(status_code=502, detail="Knots returned a different transaction ID")
     return {"txid": accepted}
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def knatum_favicon():
+    """Serve the Knettermans Knots pictogram as Knatum browser-tab icon."""
+    return FileResponse(STATIC / "knatum-favicon.jpg", media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def knots_dashboard_proxy(path: str, request: Request):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
