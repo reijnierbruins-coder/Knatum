@@ -120,7 +120,7 @@ function renderWallet(){
  if(!utxos.length)ul.textContent="No unspent outputs found.";
  utxos.forEach((u,i)=>{
   const row=document.createElement("label");row.className="utxo-row";const left=document.createElement("span");
-  const cb=document.createElement("input");cb.type="checkbox";cb.className="utxo-select";cb.checked=Boolean(u.spendable&&u.safe&&u.confirmations>0&&u.mature);cb.dataset.index=String(i);
+  const cb=document.createElement("input");cb.type="checkbox";cb.className="utxo-select";cb.checked=false;cb.dataset.index=String(i);
   const info=document.createElement("span"),amount=document.createElement("strong"),meta=document.createElement("small");
   amount.textContent=xbtFromSats(u.value)+" XBT";meta.textContent=u.txid.slice(0,16)+"…:"+u.vout+" · "+u.confirmations+" confirmations · "+(u.address||"")+(u.coinbase&&!u.mature?" · IMMATURE COINBASE":"");
   info.append(amount,meta);left.append(cb,info);row.append(left);ul.append(row);
@@ -145,8 +145,53 @@ async function scanWallet(){
  }catch(e){$("scan-status").textContent=e.message;toast(e.message);}
  finally{$("scan-wallet").disabled=false;}
 }
-function createPsbt(){try{if(!scanData||!account)throw new Error("Scan a wallet first.");const recipient=$("recipient").value.trim(),amount=satsFromXbt($("amount").value),feeRate=Number($("fee-rate").value);if(!recipient||amount<=0||!Number.isFinite(feeRate)||feeRate<=0||feeRate>1000000)throw new Error("Enter a valid recipient, amount and fee rate.");const dest=bitcoin.address.toOutputScript(recipient,network);const chosen=[...document.querySelectorAll(".utxo-select:checked")].map(cb=>scanData.utxos[Number(cb.dataset.index)]);const candidates=(chosen.length?chosen.filter(u=>u.confirmations>0&&u.mature):scanData.utxos.filter(u=>u.confirmations>0&&u.mature)).sort((a,b)=>b.value-a.value);if(chosen.length&&candidates.length!==chosen.length)throw new Error("Unconfirmed or immature coinbase outputs cannot be spent.");if(!candidates.length)throw new Error("No confirmed, mature UTXOs are selected.");const selected=[];let total=0,fee=0;for(const u of candidates){selected.push(u);total+=u.value;fee=Math.ceil((10+68*selected.length+31*2)*feeRate);if(total>=amount+fee)break;}if(total<amount+fee)throw new Error("Insufficient selected funds for amount and estimated fee.");let change=total-amount-fee;if(change<546){fee+=change;change=0;}const changeIndex=scanData.branches[1].lastUsed+1;const changeAddress=derive(1,changeIndex);const psbt=new bitcoin.Psbt({network});const fp=fingerprintBytes(scanData.fp);for(const u of selected){const child=account.derive(u.branch).derive(u.index);const pay=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});if(!pay.output.equals(u.script))throw new Error("UTXO script does not match the imported account xpub.");psbt.addInput({hash:u.txid,index:u.vout,sequence:0xfffffffd,witnessUtxo:{script:u.script,value:u.value},bip32Derivation:[{masterFingerprint:fp,pubkey:child.publicKey,path:"m/84'/0'/0'/"+u.branch+"/"+u.index}],sighashType:0x21});}psbt.addOutput({script:dest,value:amount});if(change>0){const child=account.derive(1).derive(changeIndex);psbt.addOutput({script:changeAddress.script,value:change,bip32Derivation:[{masterFingerprint:fp,pubkey:child.publicKey,path:changeAddress.path}]});}
-const b64=psbt.toBase64();unsignedBinary=psbt.toBuffer();$("unsigned-psbt").value=b64;$("download-unsigned").disabled=false;$("show-unsigned-qr").disabled=false;$("unsigned-preview").textContent=JSON.stringify({input_count:selected.length,recipient,amount_sats:amount,amount_xbt:xbtFromSats(amount),fee_sats:fee,fee_rate_sat_vb:feeRate,change_sats:change,change_address:change?changeAddress.address:null,sighash:"Unified SIGHASH_ALL (0x21)",selected:selected.map(u=>({txid:u.txid,vout:u.vout,value_sats:u.value}))},null,2);toast("Unsigned PSBT created. Transfer it to the Android Offline Signer.");}catch(e){toast(e.message);}}
+async function createPsbt(){
+ try{
+  if(!scanData||!account)throw new Error("Scan a wallet first.");
+  const recipient=$("recipient").value.trim(),amount=satsFromXbt($("amount").value),feeRate=Number($("fee-rate").value);
+  if(!recipient||amount<=0||!Number.isFinite(feeRate)||feeRate<=0||feeRate>1000000)throw new Error("Enter a valid recipient, amount and fee rate.");
+  bitcoin.address.toOutputScript(recipient,network);
+  const selected=[...document.querySelectorAll(".utxo-select:checked")].map(cb=>scanData.utxos[Number(cb.dataset.index)]);
+  if(selected.some(u=>!u.spendable||!u.safe||u.confirmations<=0||!u.mature))throw new Error("Selected UTXOs must be safe, spendable, confirmed and mature.");
+  const changeIndex=Number(scanData.next_change_index||0);
+  if(!Number.isInteger(changeIndex)||changeIndex<0||changeIndex>=5000)throw new Error("The next change address is outside the imported descriptor range.");
+  $("create-psbt").disabled=true;
+  $("unsigned-preview").textContent="Asking Knots to select/fund inputs, calculate the fee and reserve the selected UTXOs…";
+  const created=await postJson("/knatum-api/wallet/create-psbt",{
+   account_xpub:$("xpub").value.trim(),fingerprint:scanData.fp,destination:recipient,
+   amount_sats:amount,fee_rate_sat_vb:feeRate,change_index:changeIndex,
+   selected_outpoints:selected.map(u=>({txid:u.txid,vout:u.vout}))
+  });
+  const psbt=bitcoin.Psbt.fromBase64(created.psbt,{network});
+  if(!psbt.data.inputs.length)throw new Error("Knots returned a PSBT without inputs.");
+  for(let i=0;i<psbt.data.inputs.length;i++){
+   const input=psbt.data.inputs[i];
+   if(!input.witnessUtxo)throw new Error("Knots did not attach witness UTXO data to input "+i+".");
+   input.sighashType=0x21;
+   const derivations=(input.bip32Derivation||[]).filter(d=>d.masterFingerprint.equals(fingerprintBytes(scanData.fp)));
+   if(derivations.length!==1)throw new Error("Input "+i+" does not contain the expected master fingerprint derivation.");
+   const d=derivations[0],m=d.path.match(/^m\/84'\/0'\/0'\/(0|1)\/(\d+)$/);
+   if(!m)throw new Error("Input "+i+" has an unexpected BIP84 derivation path.");
+   const child=account.derive(Number(m[1])).derive(Number(m[2]));
+   const payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});
+   if(!child.publicKey.equals(d.pubkey)||!payment.output.equals(input.witnessUtxo.script))throw new Error("Input "+i+" does not match the imported account xpub.");
+  }
+  const b64=psbt.toBase64();unsignedBinary=psbt.toBuffer();$("unsigned-psbt").value=b64;
+  $("download-unsigned").disabled=false;$("show-unsigned-qr").disabled=false;
+  const outputs=psbt.txOutputs.map((o,i)=>{let address="(non-standard script)";try{address=bitcoin.address.fromOutputScript(o.script,network);}catch{}return {index:i,address,value_sats:Number(o.value),value_xbt:xbtFromSats(Number(o.value)),change:i===created.changepos};});
+  const fee=Number(created.fee_sats||0);
+  $("unsigned-preview").textContent=JSON.stringify({
+   input_count:psbt.data.inputs.length,outputs,fee_sats:fee,fee_xbt:xbtFromSats(fee),
+   fee_rate_sat_vb:feeRate,change_index:changeIndex,change_address:created.change_address,
+   sighash:"Unified SIGHASH_ALL (0x21)",funding:"Selected and funded by Knots walletcreatefundedpsbt",
+   inputs:psbt.txInputs.map(i=>({txid:Buffer.from(i.hash).reverse().toString("hex"),vout:i.index}))
+  },null,2);
+  scanData.next_change_index=changeIndex+(created.changepos>=0?1:0);
+  try{localStorage.setItem("knatum-change-"+created.wallet_name,String(scanData.next_change_index));}catch{}
+  toast("Knots-funded unsigned PSBT created. Inputs are reserved until released.");
+ }catch(e){$("unsigned-preview").textContent="PSBT creation failed: "+e.message;toast(e.message);}
+ finally{$("create-psbt").disabled=!(scanData?.utxos||[]).some(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);}
+}
 function downloadText(text,name){const url=URL.createObjectURL(new Blob([text],{type:"text/plain"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}function downloadBytes(bytes,name,type){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function loadSignedFile(file){const bytes=new Uint8Array(await file.arrayBuffer());const isBinary=bytes.length>=5&&bytes[0]===0x70&&bytes[1]===0x73&&bytes[2]===0x62&&bytes[3]===0x74&&bytes[4]===0xff;if(isBinary){$("signed-psbt").value=Buffer.from(bytes).toString("base64");return;}const text=new TextDecoder().decode(bytes).trim().replace(/\s+/g,"");if(!text.startsWith("cHNidP"))throw new Error("File is neither a binary PSBT nor a Base64 PSBT text file.");$("signed-psbt").value=text;}
 function previewSignedPsbt(psbt){if(!account||!scanData)throw new Error("Import the watch-only xpub and fingerprint before reviewing a signed PSBT.");const inputs=psbt.data.inputs,outputsRaw=psbt.txOutputs,fp=fingerprintBytes(scanData.fp);let totalIn=0;for(let i=0;i<inputs.length;i++){const inp=inputs[i];if(inp.sighashType!==0x21)throw new Error("Input "+i+" does not use unified SIGHASH_ALL (0x21).");if(!inp.witnessUtxo||!inp.partialSig||inp.partialSig.length!==1)throw new Error("Input "+i+" is not a supported signed native-SegWit input.");if(!inp.partialSig[0].signature.length||inp.partialSig[0].signature[inp.partialSig[0].signature.length-1]!==0x21)throw new Error("Input "+i+" signature does not end in 0x21.");const derivs=(inp.bip32Derivation||[]).filter(d=>d.masterFingerprint.equals(fp));if(derivs.length!==1)throw new Error("Input "+i+" does not match the imported master fingerprint.");const match=derivs[0],m=match.path.match(/^m\/84'\/0'\/0'\/(0|1)\/(\d+)$/);if(!m)throw new Error("Input "+i+" has an unexpected BIP84 derivation path.");const child=account.derive(Number(m[1])).derive(Number(m[2]));if(!child.publicKey.equals(match.pubkey))throw new Error("Input "+i+" public key does not match the imported xpub.");const payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});if(!payment.output.equals(inp.witnessUtxo.script))throw new Error("Input "+i+" spent script does not match the imported wallet.");totalIn+=Number(inp.witnessUtxo.value);}const outputs=outputsRaw.map((o,i)=>{let address="(non-standard script)";try{address=bitcoin.address.fromOutputScript(o.script,network);}catch{}let isChange=false;const derivs=(psbt.data.outputs[i].bip32Derivation||[]).filter(d=>d.masterFingerprint.equals(fp));if(derivs.length){if(derivs.length!==1)throw new Error("Output "+i+" has ambiguous change derivation metadata.");const d=derivs[0],m=d.path.match(/^m\/84'\/0'\/0'\/1\/(\d+)$/);if(!m)throw new Error("Output "+i+" has an unexpected change derivation path.");const child=account.derive(1).derive(Number(m[1]));if(!child.publicKey.equals(d.pubkey))throw new Error("Output "+i+" change public key does not match the imported xpub.");const payment=bitcoin.payments.p2wpkh({pubkey:child.publicKey,network});if(!payment.output.equals(o.script))throw new Error("Output "+i+" change script does not match the imported wallet.");isChange=true;}return {index:i,address,value_sats:Number(o.value),value_xbt:xbtFromSats(Number(o.value)),change:isChange};});const totalOut=outputs.reduce((s,o)=>s+o.value_sats,0);if(totalOut>totalIn)throw new Error("Outputs exceed the verified input total.");return {inputs:inputs.length,outputs,fee_sats:totalIn-totalOut,fee_xbt:xbtFromSats(totalIn-totalOut),policy:"Wallet-bound BIP84 inputs; unified SIGHASH_ALL (0x21) required"};}
