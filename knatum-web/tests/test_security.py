@@ -788,3 +788,47 @@ def test_knatum_home_rewrites_upstream_knots_favicon(monkeypatch):
     assert response.status_code == 200
     assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in response.text
     assert "/old-favicon.png" not in response.text
+
+
+def test_datum_config_proxy_route_accepts_forwarded_public_origin(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded["method"] = method
+            forwarded["url"] = url
+            forwarded["content"] = kwargs.get("content")
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                content="<main>DATUM CONFIG POST REACHED UPSTREAM</main>",
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/datum/config",
+            headers={
+                "Host": "10.21.21.72:8080",
+                "Origin": "http://192.168.1.208:8080",
+                "X-Forwarded-Host": "192.168.1.208:8080",
+                "X-Forwarded-Proto": "http",
+                "Sec-Fetch-Site": "same-site",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": 'Digest username="admin", uri="/datum/config"',
+            },
+            content="mining_pool_address=bc1qtestpayoutaddress",
+        )
+    assert response.status_code == 200
+    assert "DATUM CONFIG POST REACHED UPSTREAM" in response.text
+    assert forwarded["method"] == "POST"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
