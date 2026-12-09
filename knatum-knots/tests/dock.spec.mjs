@@ -96,9 +96,9 @@ try {
   if (!rentedRigLabelText.includes('minimum difficulty\n(work stays committed at the minimum; recommended for rented rigs)')) throw new Error('DATUM rented-rig explanation must begin on a new line: ' + JSON.stringify(rentedRigLabelText))
 
   // An address-only change is saved without restarting the Gateway.
-  const addressPost = datumFramePage.waitForResponse(response =>
+  const addressPost = page.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
-  const addressReload = datumFramePage.waitForResponse(response =>
+  const addressReload = page.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
   await datumFrame.getByRole('button', {name: 'Save'}).click()
   await Promise.all([addressPost, addressReload])
@@ -109,13 +109,13 @@ try {
   // Changing the pool host is a native restart-triggering setting. DATUM's
   // original restart page and Continue form must pass through unchanged.
   await datumFrame.locator('#datum_pool_port').fill('28916')
-  const restartPost = datumFramePage.waitForResponse(response =>
+  const restartPost = page.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
   await datumFrame.getByRole('button', {name: 'Save'}).click()
   await restartPost
   await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
   await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
-  const restartedConfig = datumFramePage.waitForResponse(response =>
+  const restartedConfig = page.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
   await datumFrame.getByRole('button', {name: 'Continue'}).click()
   await restartedConfig
