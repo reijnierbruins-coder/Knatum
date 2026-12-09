@@ -14,7 +14,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 from pathlib import Path
 from decimal import Decimal
 from typing import Any
@@ -51,7 +51,8 @@ def knatum_favicon():
         media_type="image/svg+xml",
         headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"},
     )
-READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
+READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout", "getblockhash", "getblockheader", "deriveaddresses"}
+WALLET_METHODS = {"listwallets", "loadwallet", "createwallet", "listdescriptors", "importdescriptors", "rescanblockchain", "getwalletinfo", "getbalances", "listtransactions", "listunspent", "listreceivedbyaddress", "listsinceblock", "gettransaction", "getaddressinfo", "getnewaddress", "walletcreatefundedpsbt", "walletprocesspsbt", "lockunspent"}
 
 
 def _origin_matches_host(origin: str, host: str, scheme_hint: str | None = None) -> bool:
@@ -128,8 +129,14 @@ def same_origin(request: Request) -> None:
     raise HTTPException(status_code=403, detail="Same-origin request required")
 
 
-def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None) -> Any:
-    if method not in READ_METHODS | {"finalizepsbt", "testmempoolaccept", "decoderawtransaction", "sendrawtransaction"}:
+def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None, wallet: str | None = None) -> Any:
+    allowed = READ_METHODS | {"finalizepsbt", "testmempoolaccept", "decoderawtransaction", "sendrawtransaction"} | WALLET_METHODS
+    if method not in allowed:
+        raise HTTPException(status_code=404, detail="RPC method is not exposed")
+    if wallet and (method not in WALLET_METHODS - {"listwallets", "loadwallet", "createwallet"} or not re.fullmatch(r"knettermans_watchonly_[0-9a-f]{8}_[0-9a-f]{8}", wallet)):
+        raise HTTPException(status_code=400, detail="Invalid watch-only wallet RPC target")
+    if not wallet and method in {"listdescriptors", "importdescriptors", "rescanblockchain", "getwalletinfo", "getbalances", "listtransactions", "listunspent", "listreceivedbyaddress", "listsinceblock", "gettransaction", "getaddressinfo", "getnewaddress", "walletcreatefundedpsbt", "walletprocesspsbt", "lockunspent"}:
+        raise HTTPException(status_code=400, detail="Wallet-scoped RPC requires a wallet target")
         raise HTTPException(status_code=404, detail="RPC method is not exposed")
     try:
         cookie = Path(RPC_COOKIE_FILE).read_text(encoding="utf-8").strip()
@@ -144,7 +151,7 @@ def rpc(method: str, params: list[Any] | None = None, timeout: float | None = No
     import base64
     payload = json.dumps({"jsonrpc": "1.0", "id": "knatum", "method": method, "params": params or []}).encode()
     request = urllib.request.Request(
-        RPC_URL, data=payload,
+        (RPC_URL + ("/wallet/" + quote(wallet, safe="") if wallet else "")), data=payload,
         headers={"Authorization": "Basic " + base64.b64encode(auth).decode("ascii"),
                  "Content-Type": "application/json"},
         method="POST",
@@ -165,7 +172,17 @@ def rpc(method: str, params: list[Any] | None = None, timeout: float | None = No
 class WalletScan(BaseModel):
     account_xpub: str = Field(min_length=100, max_length=120)
     fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
-    range_end: int = Field(default=999, ge=74, le=5000)
+    range_end: int = Field(default=5000, ge=75, le=5000)
+
+
+class WalletPsbtRequest(BaseModel):
+    account_xpub: str = Field(min_length=100, max_length=120)
+    fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
+    destination: str = Field(min_length=14, max_length=128)
+    amount_sats: int = Field(gt=0, le=21_000_000 * 100_000_000)
+    fee_rate_sat_vb: Decimal = Field(gt=Decimal("0"), le=Decimal("1000000"))
+    change_index: int = Field(ge=0, lt=5000)
+    selected_outpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=1000)
 
 
 class FinalizeRequest(BaseModel):
@@ -695,46 +712,229 @@ async def datum_status():
 
 @app.post("/knatum-api/wallet/scan")
 def scan_wallet_rpc(body: WalletScan, request: Request):
+    """Match Android's descriptor-wallet import, rescan, and wallet-RPC data flow."""
     same_origin(request)
     xpub = body.account_xpub.strip()
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     if not xpub.startswith("xpub") or any(char not in alphabet for char in xpub):
         raise HTTPException(status_code=400, detail="Enter a valid mainnet account xpub; private keys are not accepted.")
+    if len(xpub) != 111:
+        raise HTTPException(status_code=400, detail="The account xpub length is invalid.")
     fingerprint = body.fingerprint.lower()
+    import hashlib
+    suffix = hashlib.sha256(xpub.encode()).hexdigest()[:8]
+    wallet_name = f"knettermans_watchonly_{fingerprint}_{suffix}"
+
+    chain = rpc("getblockchaininfo")
+    if chain.get("chain") != "main":
+        raise HTTPException(status_code=400, detail="Knots is not connected to the XBT mainnet.")
+    height = int(chain.get("blocks", 0))
+    if height < 961640:
+        raise HTTPException(status_code=400, detail="Knots is below the XBT BLAKE2b activation height.")
+    best_hash = chain.get("bestblockhash")
+    best_header = rpc("getblockheader", [best_hash, True])
+    if int(best_header.get("header_version", 0)) != 2:
+        raise HTTPException(status_code=400, detail="The connected node does not report the expected XBT BLAKE2b header version.")
+
+    loaded = rpc("listwallets")
+    if wallet_name not in (loaded or []):
+        try:
+            rpc("loadwallet", [wallet_name])
+        except HTTPException:
+            rpc("createwallet", [wallet_name, True, True, "", False, True])
+
+    prune_height = int(chain.get("pruneheight", 0) or 0)
+    rescan_start = prune_height if prune_height > 0 else 0
+    start_hash = rpc("getblockhash", [rescan_start])
+    start_header = rpc("getblockheader", [start_hash, True])
+    descriptor_timestamp = int(start_header.get("time", 0)) + 7200
+
     descriptors = []
     for branch in (0, 1):
-        raw_descriptor = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
-        info = rpc("getdescriptorinfo", [raw_descriptor])
-        descriptors.append({"desc": info["descriptor"], "range": [0, body.range_end]})
-    scan = rpc("scantxoutset", ["start", descriptors], timeout=900)
-    if not scan or not scan.get("success"):
-        raise HTTPException(status_code=502, detail="Knots could not complete the wallet UTXO scan.")
-    unspents = []
-    for item in scan.get("unspents", []):
-        match = re.search(r"/([01])/(\d+)\)?(?:#|$)", item.get("desc", ""))
-        if not match:
+        raw = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
+        info = rpc("getdescriptorinfo", [raw])
+        descriptors.append(info["descriptor"])
+    listed = rpc("listdescriptors", [False], wallet=wallet_name)
+    known = {item.get("desc") for item in (listed or {}).get("descriptors", [])}
+    requests = []
+    if descriptors[0] not in known:
+        requests.append({"desc": descriptors[0], "timestamp": descriptor_timestamp,
+                         "active": True, "range": [0, 5000], "next_index": 0})
+    if descriptors[1] not in known:
+        requests.append({"desc": descriptors[1], "timestamp": descriptor_timestamp,
+                         "active": True, "internal": True, "range": [0, 5000], "next_index": 0})
+    if requests:
+        imported = rpc("importdescriptors", [requests], timeout=900, wallet=wallet_name)
+        for result in imported or []:
+            if not result.get("success"):
+                detail = (result.get("error") or {}).get("message", "descriptor import failed")
+                raise HTTPException(status_code=502, detail=f"Watch-only descriptor import failed: {detail[:180]}")
+            if result.get("warnings"):
+                raise HTTPException(status_code=502, detail="Descriptor import warning: " + "; ".join(result["warnings"])[:180])
+
+    wallet_info = rpc("getwalletinfo", wallet=wallet_name)
+    if wallet_info.get("private_keys_enabled", True):
+        raise HTTPException(status_code=500, detail="Safety check failed: descriptor wallet has private keys enabled.")
+    if not wallet_info.get("descriptors", False):
+        raise HTTPException(status_code=500, detail="Safety check failed: wallet is not descriptor-based.")
+    processed_height = int((wallet_info.get("lastprocessedblock") or {}).get("height", -1))
+    if not requests and processed_height < height:
+        rpc("rescanblockchain", [rescan_start, height], timeout=900, wallet=wallet_name)
+
+    wallet_info = rpc("getwalletinfo", wallet=wallet_name)
+    balances = rpc("getbalances", wallet=wallet_name) or {}
+    watch = balances.get("watchonly") or balances.get("mine") or {}
+    transactions = rpc("listtransactions", ["*", 1000, 0, True], wallet=wallet_name) or []
+    unspents = rpc("listunspent", [0, 9999999, [], True], wallet=wallet_name) or []
+    received = rpc("listreceivedbyaddress", [0, False, True], wallet=wallet_name) or []
+    since = rpc("listsinceblock", [None, 1, True, False, True], wallet=wallet_name) or {}
+    since_transactions = since.get("transactions") or []
+
+    used_addresses = set()
+    for collection in (received, since_transactions, unspents):
+        for item in collection:
+            address = item.get("address")
+            if address:
+                used_addresses.add(address)
+
+    address_map = {}
+    for branch in (0, 1):
+        raw = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
+        derived = rpc("deriveaddresses", [raw, [0, 4999]])
+        for index, address in enumerate(derived):
+            address_map[address] = {"branch": branch, "index": index}
+    # Match wallet_engine.find_next_indices exactly: discover sequentially from
+    # index zero and stop each branch after 75 consecutive unused addresses.
+    used = []
+    address_by_path = {(meta["branch"], meta["index"]): address for address, meta in address_map.items()}
+    last = {0: -1, 1: -1}
+    for branch in (0, 1):
+        gap = 0
+        for index in range(5000):
+            address = address_by_path.get((branch, index))
+            if address is None:
+                raise HTTPException(status_code=502, detail="Knots address derivation returned an incomplete descriptor range.")
+            if address in used_addresses:
+                used.append({"address": address, "branch": branch, "index": index})
+                last[branch] = index
+                gap = 0
+            else:
+                gap += 1
+            if gap >= 75:
+                break
+        if gap < 75:
+            raise HTTPException(status_code=400, detail="Wallet address use exceeds the current 5000-address scan range.")
+    next_receive, next_change = last[0] + 1, last[1] + 1
+    if next_receive >= 5000 or next_change >= 5000:
+        raise HTTPException(status_code=400, detail="Address discovery reached the imported descriptor range; extend the wallet range before continuing.")
+
+    for item in unspents:
+        item["value_sats"] = int(Decimal(str(item.get("amount", 0))) * Decimal(100_000_000))
+        item["branch"] = address_map.get(item.get("address"), {}).get("branch", -1)
+        item["index"] = address_map.get(item.get("address"), {}).get("index", -1)
+        script_pub_key = item.get("scriptPubKey", "")
+        # Bitcoin Core/Knots listunspent returns scriptPubKey as a hex string,
+        # not the gettxout-style {"hex": ...} object.
+        if isinstance(script_pub_key, dict):
+            script_pub_key = script_pub_key.get("hex", "")
+        item["script_pub_key"] = script_pub_key if isinstance(script_pub_key, str) else ""
+        item["height"] = int(item.get("height", 0))
+        item["coinbase"] = bool(item.get("generated", False))
+        item["spendable"] = bool(item.get("spendable", False))
+        item["safe"] = bool(item.get("safe", False))
+
+    tx_times = {}
+    txids = {item.get("txid") for item in transactions if item.get("txid")}
+    txids.update(item.get("txid") for item in unspents if item.get("txid"))
+    for txid in txids:
+        try:
+            tx = rpc("gettransaction", [txid, True, True], wallet=wallet_name)
+            tx_times[txid] = {"time": int(tx.get("time", tx.get("timereceived", 0))),
+                              "blocktime": int(tx.get("blocktime", tx.get("time", 0))),
+                              "confirmations": int(tx.get("confirmations", 0))}
+        except HTTPException:
             continue
-        txid, vout = item.get("txid"), int(item.get("vout", -1))
-        if not txid or vout < 0:
-            continue
-        current = rpc("gettxout", [txid, vout, True])
-        if not current:
-            continue
-        value_sats = int(Decimal(str(item["amount"])) * Decimal(100_000_000))
-        unspents.append({
-            "txid": txid, "vout": vout, "branch": int(match.group(1)),
-            "index": int(match.group(2)), "value_sats": value_sats,
-            "height": int(item.get("height", 0)),
-            "confirmations": int(current.get("confirmations", 0)),
-            "coinbase": bool(current.get("coinbase", False)),
-            "script_pub_key": current.get("scriptPubKey", {}).get("hex", ""),
-        })
+    for item in transactions:
+        meta = tx_times.get(item.get("txid"), {})
+        item["time"] = meta.get("time", item.get("time", 0))
+        item["blocktime"] = meta.get("blocktime", item.get("blocktime", 0))
+        item["confirmations"] = meta.get("confirmations", item.get("confirmations", 0))
+
+    next_descriptor = descriptors[0].split("#", 1)[0].replace("/*", f"/{next_receive}")
+    next_address = rpc("deriveaddresses", [next_descriptor, [next_receive, next_receive]])[0]
     return {
-        "height": int(scan.get("height", 0)),
-        "bestblock": scan.get("bestblock"),
-        "range_end": body.range_end,
-        "unspents": unspents,
-        "history_available": False,
+        "wallet_name": wallet_name, "height": height, "bestblock": best_hash,
+        "prune_height": prune_height, "rescan_start": rescan_start,
+        "next_receive_index": next_receive, "next_change_index": next_change,
+        "used_addresses": used, "generated_receive_address": next_address,
+        "balances": {"confirmed": watch.get("trusted", "0"), "pending": watch.get("untrusted_pending", "0"),
+                     "immature": watch.get("immature", "0")},
+        "transactions": transactions, "unspents": unspents, "transaction_times": tx_times,
+        "wallet_info": wallet_info, "history_available": True, "history_count": len(transactions),
+    }
+
+@app.post("/knatum-api/wallet/create-psbt")
+def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
+    """Create a Knots-funded PSBT through the same descriptor wallet as Android."""
+    same_origin(request)
+    xpub = body.account_xpub.strip()
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not xpub.startswith("xpub") or len(xpub) != 111 or any(char not in alphabet for char in xpub):
+        raise HTTPException(status_code=400, detail="A valid public mainnet account xpub is required.")
+    fingerprint = body.fingerprint.lower()
+    import hashlib
+    wallet_name = f"knettermans_watchonly_{fingerprint}_{hashlib.sha256(xpub.encode()).hexdigest()[:8]}"
+    loaded = rpc("listwallets")
+    if wallet_name not in (loaded or []):
+        raise HTTPException(status_code=409, detail="Scan and load this watch-only wallet before creating a transaction.")
+
+    selected = []
+    seen = set()
+    for item in body.selected_outpoints:
+        txid = str(item.get("txid", "")).lower()
+        vout = item.get("vout")
+        if not re.fullmatch(r"[0-9a-f]{64}", txid) or not isinstance(vout, int) or vout < 0:
+            raise HTTPException(status_code=400, detail="A selected UTXO outpoint is invalid.")
+        key = (txid, vout)
+        if key in seen:
+            raise HTTPException(status_code=400, detail="A UTXO was selected more than once.")
+        seen.add(key)
+        selected.append({"txid": txid, "vout": vout})
+
+    desc_info = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
+    change_descriptor = str(desc_info.get("descriptor", "")).split("#", 1)[0].replace("/*", f"/{body.change_index}")
+    change_address = rpc("deriveaddresses", [change_descriptor, [body.change_index, body.change_index]])[0]
+    address_info = rpc("getaddressinfo", [change_address], wallet=wallet_name)
+    if not address_info.get("ismine"):
+        raise HTTPException(status_code=409, detail="Knots does not recognize the next change address. Rescan the wallet first.")
+
+    amount = (Decimal(body.amount_sats) / Decimal(100_000_000)).quantize(Decimal("0.00000001"))
+    options = {
+        "add_inputs": len(selected) == 0,
+        "includeWatching": True,
+        "minconf": 1,
+        "lockUnspents": True,
+        "fee_rate": float(body.fee_rate_sat_vb),
+        "changeAddress": change_address,
+        "replaceable": True,
+    }
+    created = rpc("walletcreatefundedpsbt", [selected, {body.destination: float(amount)}, 0, options, True],
+                  timeout=120, wallet=wallet_name)
+    if not isinstance(created, dict) or not created.get("psbt"):
+        raise HTTPException(status_code=502, detail="Knots did not return a funded PSBT.")
+    processed = rpc("walletprocesspsbt", [created["psbt"], False, "ALL", True, False],
+                    timeout=120, wallet=wallet_name)
+    if not isinstance(processed, dict) or not processed.get("psbt"):
+        raise HTTPException(status_code=502, detail="Knots could not attach watch-only PSBT metadata.")
+    return {
+        "wallet_name": wallet_name,
+        "psbt": processed["psbt"],
+        "fee_sats": int((Decimal(str(created.get("fee", 0))) * Decimal(100_000_000)).to_integral_value()),
+        "changepos": int(created.get("changepos", -1)),
+        "change_address": change_address,
+        "change_index": body.change_index,
+        "input_count": len(selected) if selected else None,
+        "locked": True,
     }
 
 
