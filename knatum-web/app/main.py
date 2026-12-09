@@ -292,23 +292,30 @@ def inject_knatum_favicon(content: str) -> str:
 
 
 def rewrite_datum_restart_continue_target(content: str) -> str:
-    """Keep the empty-form GET query explicit so HTTP Digest survives ASGI proxying.
+    """Add a real GET form field so the browser preserves DATUM's Digest URI.
 
-    Browsers submit a GET form with no fields as /config?. ASGI exposes an empty
-    query string without its trailing delimiter, so the proxy cannot otherwise
-    reproduce the exact request-target used in the Digest response hash. A
-    harmless query parameter makes that request-target unambiguous end-to-end.
+    A GET form replaces any query string in its action with the serialized form
+    fields. Putting knatum_continue=1 in the action alone is therefore lost when
+    DATUM's native Continue form has no controls. A hidden field makes Chromium
+    submit /config?knatum_continue=1, which the proxy can forward unchanged.
     """
     if "DATUM Gateway is restarting" not in content:
         return content
-    pattern = re.compile(r'(<form\b[^>]*\baction\s*=\s*)(["\'])/config\2', re.IGNORECASE)
-    return pattern.sub(
-        lambda match: match.group(1) + match.group(2)
-        + "/config?knatum_continue=1" + match.group(2),
-        content,
-        count=1,
+    if re.search(r'name\s*=\s*["\']knatum_continue["\']', content, re.IGNORECASE):
+        return content
+
+    pattern = re.compile(
+        r'(<form\b[^>]*\baction\s*=\s*)(["\'])/config\2([^>]*>)',
+        re.IGNORECASE,
     )
 
+    def add_continue_field(match: re.Match[str]) -> str:
+        opening = match.group(1) + match.group(2) + "/config" + match.group(2) + match.group(3)
+        if not re.search(r'\bmethod\s*=\s*["\']?get\b', opening, re.IGNORECASE):
+            return match.group(0)
+        return opening + '<input type="hidden" name="knatum_continue" value="1">'
+
+    return pattern.sub(add_continue_field, content, count=1)
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
