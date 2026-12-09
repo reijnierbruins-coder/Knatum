@@ -124,12 +124,25 @@ JSON
     exit 1
   fi
 
+  # This hook runs on the Umbrel host, so it can discover the LAN address
+  # that miners on the same network must use. Never persist a stale address.
+  STRATUM_LAN_IP=""
+  if [[ -f "${APP_DATA_DIR}/scripts/detect-lan-ip.sh" ]]; then
+    STRATUM_LAN_IP="$(bash "${APP_DATA_DIR}/scripts/detect-lan-ip.sh" 2>/dev/null || true)"
+  fi
+  if [[ -n "${STRATUM_LAN_IP}" ]]; then
+    echo "Knatum: advertising Stratum on ${STRATUM_LAN_IP}:24338"
+  else
+    echo "Knatum: LAN IPv4 address could not be detected; DATUM will use its dashboard hostname fallback."
+  fi
+
   jq --arg user "${APP_KNATUM_KNOTS_RPC_USER}" \
      --arg pass "${APP_KNATUM_KNOTS_RPC_PASS}" \
      --arg url "${APP_KNATUM_KNOTS_NODE_IP}:${APP_KNATUM_KNOTS_RPC_PORT}" \
      --arg admin "${APP_PASSWORD}" \
      --arg api_port "${APP_KNATUM_DATUM_API_PORT:-7153}" \
-     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | .api.listen_port=($api_port|tonumber) | if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' \
+     --arg advertised_host "${STRATUM_LAN_IP}" \
+     '.bitcoind.rpcuser=$user | .bitcoind.rpcpassword=$pass | .bitcoind.rpcurl=$url | .stratum.listen_port=23338 | (if $advertised_host != "" then .stratum.advertised_host=$advertised_host else del(.stratum.advertised_host) end) | .api.listen_port=($api_port|tonumber) | if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' \
      "${DATUM_CONFIG}" > "${DATUM_CONFIG}.tmp"
   mv "${DATUM_CONFIG}.tmp" "${DATUM_CONFIG}"
   chmod 600 "${DATUM_CONFIG}"
