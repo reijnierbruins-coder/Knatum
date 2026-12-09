@@ -59,7 +59,7 @@ function setupTabs(){
  window.addEventListener("popstate",activateFromHash);
  window.addEventListener("pageshow",scrollWorkspaceToTop);
  const datumFrame=document.querySelector("#datum iframe");
- if(datumFrame){const resetDatumFrame=()=>{try{datumFrame.contentWindow.scrollTo(0,0);}catch{}};datumFrame.addEventListener("load",resetDatumFrame);if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();}
+ if(datumFrame){const resetDatumFrame=()=>{try{const frameWindow=datumFrame.contentWindow;frameWindow.history.scrollRestoration="manual";frameWindow.scrollTo(0,0);}catch{}};datumFrame.addEventListener("load",resetDatumFrame);if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();}
  if(location.hash)activateTab(location.hash.slice(1));else activateTab("watch");
  scrollWorkspaceToTop();
 }
