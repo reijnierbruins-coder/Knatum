@@ -23,6 +23,10 @@ on:
       - ".github/workflows/knatum-build.yml"
       - "README.md"
       - "knatum/BUILD-STATUS.md"
+concurrency:
+  group: knatum-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -174,6 +178,11 @@ jobs:
         env:
           PYTHONPATH: knatum-web
         run: pytest -q knatum-web/tests
+      - name: Verify DATUM configuration restart recovery regression
+        env:
+          PYTHONPATH: knatum-web
+        run: |
+          pytest -q knatum-web/tests/test_security.py -k 'datum_config_restart or datum_config_validation_errors or datum_restart_detection'
       - name: Build browser wallet bundle
         working-directory: knatum-web
         run: |

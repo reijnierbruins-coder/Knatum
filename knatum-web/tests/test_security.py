@@ -532,3 +532,125 @@ def test_datum_status_explains_missing_payout_address(monkeypatch, tmp_path):
     state = main.datum_configuration_state()
     assert state["configured"] is False
     assert state["missing"] == ["Bitcoin payout address"]
+
+
+
+def test_datum_config_restart_returns_to_status_after_service_recovers(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+    restart_page = b"""<!doctype html><html><head>
+      <title>DATUM Gateway Configuration - Restarting</title></head><body>
+      <h2>Changes Successful</h2>
+      <div>DATUM Gateway is restarting... Please wait a few seconds before continuing.</div>
+      </body></html>"""
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded.update({"method": method, "url": url, "content": kwargs.get("content")})
+            return httpx.Response(
+                302,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=restart_page,
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/config",
+            headers={
+                "Host": "10.21.21.72:8080",
+                "Origin": "http://192.168.1.208",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": 'Digest username="admin", uri="/config"',
+            },
+            content="mining_pool_address=bc1qtestpayoutaddress",
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 200
+    assert "DATUM configuration saved" in response.text
+    assert 'fetch("/datum/"' in response.text
+    assert 'window.location.replace("/datum/")' in response.text
+    assert "120000" in response.text
+    assert response.headers["cache-control"].startswith("no-store")
+    assert forwarded["method"] == "POST"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
+
+
+def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    error_page = b"""<!doctype html><html><head>
+      <title>DATUM Gateway Configuration - ERROR</title></head><body>
+      <h2>Errors Occurred</h2><div class='err'>Invalid Bitcoin Address</div>
+      </body></html>"""
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            return httpx.Response(
+                302,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=error_page,
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/config",
+            headers={
+                "Host": "testserver",
+                "Origin": "http://testserver",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": 'Digest username="admin", uri="/config"',
+            },
+            content="mining_pool_address=not-a-bitcoin-address",
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 302
+    assert "Errors Occurred" in response.text
+    assert "Invalid Bitcoin Address" in response.text
+    assert "DATUM configuration saved" not in response.text
+    assert "window.location.replace" not in response.text
+
+
+def test_datum_restart_detection_requires_native_success_template():
+    from starlette.responses import Response
+    from app.main import is_datum_restart_response
+
+    success = Response(
+        content=(
+            "<html><head><title>DATUM Gateway Configuration - Restarting</title></head>"
+            "<body><h2>Changes Successful</h2></body></html>"
+        ),
+        status_code=302,
+        media_type="text/html",
+    )
+    validation_error = Response(
+        content=(
+            "<html><head><title>DATUM Gateway Configuration - ERROR</title></head>"
+            "<body><h2>Errors Occurred</h2></body></html>"
+        ),
+        status_code=302,
+        media_type="text/html",
+    )
+    assert is_datum_restart_response(success) is True
+    assert is_datum_restart_response(validation_error) is False
+    assert is_datum_restart_response(Response(
+        content="<h2>Changes Successful</h2>", status_code=200, media_type="text/html"
+    )) is False
