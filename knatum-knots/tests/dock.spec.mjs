@@ -39,6 +39,8 @@ try {
   await checkDockLinks()
   await page.getByRole('link', {name: 'Datum'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#datum')
+  await page.locator('#datum-dot').waitFor({state: 'visible'})
+  await page.locator('#datum-label').waitFor({state: 'visible'})
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
   const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
   if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
