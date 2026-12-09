@@ -5,8 +5,12 @@ try {
   const context = await browser.newContext({httpCredentials: {username: 'admin', password: 'datum-ci-password'}})
   const page = await context.newPage()
   const browserErrors = []
+  const datumResponses = []
   page.on('response', response => {
     const path = new URL(response.url()).pathname
+    if (path === '/config' || path === '/datum/config') {
+      datumResponses.push({method: response.request().method(), status: response.status(), url: response.url(), location: response.headers()['location'] || null, wwwAuthenticate: response.headers()['www-authenticate'] || null})
+    }
     if (response.status() >= 400 && !(response.status() === 401 && path === '/config')) browserErrors.push('HTTP ' + response.status() + ' ' + response.url())
   })
   page.on('requestfailed', request => browserErrors.push('REQUEST FAILED ' + request.url() + ': ' + (request.failure()?.errorText || 'unknown error')))
@@ -120,7 +124,12 @@ try {
   // response event; wait for DATUM's authenticated configuration form to return.
   const reloadedPoolPort = datumFrame.locator('#datum_pool_port')
   await datumFrame.getByRole('button', {name: 'Continue'}).click()
-  await reloadedPoolPort.waitFor({state: 'visible', timeout: 30000})
+  try {
+    await reloadedPoolPort.waitFor({state: 'visible', timeout: 30000})
+  } catch (error) {
+    const frameState = await datumFramePage.evaluate(() => ({url: location.href, title: document.title, body: document.body?.innerText?.slice(0, 1800) || ''})).catch(e => ({evaluationError: e.message}))
+    throw new Error('DATUM Continue did not return to the authenticated config form. Frame state: ' + JSON.stringify(frameState) + '\\nDATUM responses: ' + JSON.stringify(datumResponses) + '\\nBrowser errors: ' + browserErrors.join('\\n') + '\\nOriginal error: ' + error.message)
+  }
   const savedPoolHost = await datumFrame.locator('#datum_pool_port').inputValue()
   if (savedPoolHost !== '28916') throw new Error('DATUM restart did not reload the saved pool port: ' + savedPoolHost)
   if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') {
