@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def authorized(self, path: str) -> bool:
+    def authorized(self, request_target: str) -> bool:
         header = self.headers.get("Authorization", "")
         fields = authorization_fields(header) if header.startswith("Digest ") else {}
         uri = fields.get("uri", "")
@@ -49,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
             and fields.get("nonce") == NONCE
             and fields.get("qop") == "auth"
             and fields.get("algorithm", "SHA-256").upper() == "SHA-256"
-            and uri == path
+            and uri == request_target
         )
         if valid:
             ha1 = digest(f"{USERNAME}:{REALM}:{PASSWORD}")
@@ -100,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path in {"/config", "/clients", "/threads", "/cmd"}:
-            if not self.authorized(path):
+            if not self.authorized(self.path):
                 self.challenge()
                 return
             if path == "/config":
@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in {"/config", "/cmd"}:
             if not self.require_csrf(fields):
                 return
-            if not self.authorized(path):
+            if not self.authorized(self.path):
                 self.challenge()
                 return
             if path == "/config":
