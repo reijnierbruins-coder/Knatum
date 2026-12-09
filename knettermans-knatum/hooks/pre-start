@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")}"
+APP_PACKAGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "${APP_PACKAGE_DIR}/..")}"
 # All Knatum services are unconditional. Startup never relies on Compose profile propagation.
 
 if [[ "${APP_KNATUM_MODE:-standalone}" == "standalone" ]]; then
@@ -127,8 +128,8 @@ JSON
   # This hook runs on the Umbrel host, so it can discover the LAN address
   # that miners on the same network must use. Never persist a stale address.
   STRATUM_LAN_IP=""
-  if [[ -f "${APP_DATA_DIR}/scripts/detect-lan-ip.sh" ]]; then
-    STRATUM_LAN_IP="$(bash "${APP_DATA_DIR}/scripts/detect-lan-ip.sh" 2>/dev/null || true)"
+  if [[ -f "${APP_PACKAGE_DIR}/scripts/detect-lan-ip.sh" ]]; then
+    STRATUM_LAN_IP="$(bash "${APP_PACKAGE_DIR}/scripts/detect-lan-ip.sh" 2>/dev/null || true)"
   fi
   if [[ -n "${STRATUM_LAN_IP}" ]]; then
     echo "Knatum: advertising Stratum on ${STRATUM_LAN_IP}:24338"
