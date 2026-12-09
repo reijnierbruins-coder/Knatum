@@ -471,13 +471,6 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
     from app import main
 
     forwarded = []
-    restart_page = b"""<!doctype html><html><head>
-      <title>DATUM Gateway Configuration - Restarting</title></head><body>
-      <h2>Changes Successful</h2>
-      <form action='/config' method='get' name='continue_form'>
-        <button>Continue</button>
-      </form><script>setTimeout(function(){document.continue_form.submit();},10000);</script>
-      </body></html>"""
 
     class FakeAsyncClient:
         def __init__(self, *args, **kwargs): pass
@@ -490,8 +483,8 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
             if b"csrf=datum-native-token" not in content:
                 return httpx.Response(403, content=b"DATUM native CSRF validation failed",
                                       request=httpx.Request(method, url))
-            return httpx.Response(302, headers={"content-type": "text/html; charset=utf-8"},
-                                  content=restart_page, request=httpx.Request(method, url))
+            return httpx.Response(302, headers={"location": "/config"},
+                                  content=b"", request=httpx.Request(method, url))
 
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
     browser_origin = "http://192.168.1.208:8080"
@@ -520,10 +513,8 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
         )
 
     assert response.status_code == 302
-    assert "DATUM Gateway Configuration - Restarting" in response.text
-    assert "Changes Successful" in response.text
-    assert 'action="/config"' in response.text or "action='/config'" in response.text
-    assert "DATUM configuration saved" not in response.text
+    assert response.headers["location"] == "/config"
+    assert response.content == b""
     assert forwarded[0]["method"] == "POST"
     assert forwarded[0]["url"] == main.DATUM_DASHBOARD_URL + "/config"
     assert forwarded[0]["content"] == b"csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress"
@@ -661,7 +652,7 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
                 "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&datum_pool_host=pool.example",
             follow_redirects=False,
         )
 
@@ -675,7 +666,7 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
     assert "DATUM configuration saved" not in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded["content"] == b"csrf=datum-native-token&datum_pool_host=pool.example"
 
 
 def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch):
