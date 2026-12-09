@@ -14,6 +14,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 from decimal import Decimal
 from typing import Any
@@ -43,26 +44,57 @@ app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
-def same_origin(request: Request) -> None:
-    """Reject cross-site mutations while accounting for Umbrel's same-origin reverse proxy.
+def _origin_matches_host(origin: str, host: str) -> bool:
+    """Compare a browser Origin with Host, including explicit/default ports."""
+    try:
+        parsed_origin = urlsplit(origin)
+        parsed_host = urlsplit("//" + host)
+        if (
+            parsed_origin.scheme.lower() not in {"http", "https"}
+            or not parsed_origin.hostname
+            or not parsed_host.hostname
+            or parsed_origin.username is not None
+            or parsed_origin.password is not None
+            or parsed_origin.path not in ("", "/")
+            or parsed_origin.query
+            or parsed_origin.fragment
+        ):
+            return False
+        scheme = parsed_origin.scheme.lower()
+        origin_port = parsed_origin.port or (443 if scheme == "https" else 80)
+        host_port = parsed_host.port or (443 if scheme == "https" else 80)
+        return (
+            parsed_origin.hostname.rstrip(".").lower()
+            == parsed_host.hostname.rstrip(".").lower()
+            and origin_port == host_port
+        )
+    except ValueError:
+        return False
 
-    The browser evaluates same-origin against the public Umbrel URL. Umbrel's app
-    proxy may present an internal service Host header to this container, so an
-    exact Origin/Host comparison alone can reject a legitimate browser form POST.
-    Fetch Metadata is browser-controlled: accept the public-origin mismatch only
-    when the browser explicitly reports that the request is same-origin.
+
+def same_origin(request: Request) -> None:
+    """Reject cross-site mutations without mistaking same-site metadata for CSRF.
+
+    Browser Origin is the strongest signal when it matches the request Host.
+    Umbrel may rewrite Host to an internal app-proxy address; in that case we
+    accept only an explicit Fetch Metadata same-origin classification. We do
+    not trust X-Forwarded-Host here because arbitrary clients can supply it
+    unless the deployment's proxy trust boundary is configured separately.
     """
-    origin = request.headers.get("origin")
-    host = request.headers.get("host", "")
+    origin = request.headers.get("origin", "").strip()
+    host = request.headers.get("host", "").strip()
     fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
 
-    if not origin or fetch_site in {"cross-site", "same-site", "none"}:
+    if fetch_site == "cross-site":
         raise HTTPException(status_code=403, detail="Same-origin request required")
 
-    if origin in (f"http://{host}", f"https://{host}"):
+    if origin and host and _origin_matches_host(origin, host):
         return
 
-    if fetch_site == "same-origin":
+    # Umbrel's reverse proxy can replace the public Host with an internal
+    # service address. Fetch Metadata is browser-generated and distinguishes
+    # a genuinely same-origin request from a sibling/cross-site form submit.
+    if origin and fetch_site == "same-origin":
         return
 
     raise HTTPException(status_code=403, detail="Same-origin request required")
