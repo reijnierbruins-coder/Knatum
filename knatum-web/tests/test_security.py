@@ -44,6 +44,25 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
 
 
 
+
+def test_security_copy_watch_only_icon_and_scroll_to_top_behavior():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    script = (static / "app.js").read_text()
+    icon = (static / "logos" / "watch-only.svg").read_text()
+
+    assert "Wallet scanning uses Knatum’s own Knots RPC. Full spent-transaction history is not always complete" in html
+    assert "Full spent-transaction history is not included" not in html
+    assert html.count("/knatum-assets/logos/watch-only.svg") == 2
+    assert "viewBox=\"0 0 256 256\"" in icon
+    assert "scrollRestoration=\"manual\"" in script
+    assert "window.scrollTo(0,0)" in script
+    assert 'window.addEventListener("pageshow",scrollWorkspaceToTop)' in script
+    assert 'datumFrame.addEventListener("load"' in script
+    assert 'window.addEventListener("popstate",activateFromHash)' in script
+
 def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
@@ -79,7 +98,7 @@ def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
         assert response.text == upstream_html
         assert "bottom-nav.js" not in response.text
         assert "x-knatum-bottom-navigation" not in response.headers
-        for logo in ("datum.jpg", "watch-only.webp", "offline-signer.webp"):
+        for logo in ("datum.jpg", "watch-only.webp", "watch-only.svg", "offline-signer.webp"):
             asset = client.get(f"/knatum-assets/logos/{logo}")
             assert asset.status_code == 200
             assert len(asset.content) > 100
@@ -381,7 +400,7 @@ def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
     assert "dashboard-panel-toolbar" not in html
     assert html.count('class="topbar"') == 1
     # Knots, three wallet shortcuts and Datum remain together in the single header.
-    for logo in ("knots.jpg", "wallet-generator.webp", "watch-only.webp", "offline-signer.webp", "datum.jpg"):
+    for logo in ("knots.jpg", "wallet-generator.webp", "watch-only.svg", "offline-signer.webp", "datum.jpg"):
         assert f"/knatum-assets/logos/{logo}" in html
     main_py = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
     assert "add_knatum_return_link" not in main_py
