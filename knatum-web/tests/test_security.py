@@ -31,6 +31,30 @@ def test_cross_origin_request_rejected():
     assert exc.value.status_code == 403
 
 
+def test_same_origin_public_host_with_port_is_allowed_even_when_fetch_site_says_same_site():
+    # Fetch Metadata's "same-site" is broader than same-origin. A matching
+    # Origin+Host pair is decisive and must not be rejected by that metadata.
+    same_origin(_request(
+        "http://192.168.1.208:8080",
+        host="192.168.1.208:8080",
+        fetch_site="same-site",
+    ))
+
+
+def test_same_origin_default_port_matches_explicit_host_port():
+    same_origin(_request("http://umbrel.local", host="umbrel.local:80", fetch_site="same-origin"))
+
+
+def test_same_site_with_mismatched_origin_is_rejected():
+    with pytest.raises(HTTPException) as exc:
+        same_origin(_request(
+            "http://attacker.example",
+            host="192.168.1.208:8080",
+            fetch_site="same-site",
+        ))
+    assert exc.value.status_code == 403
+
+
 def test_same_origin_browser_request_survives_umbrel_internal_host_rewrite():
     # The browser sees the public Umbrel URL, while the app container can see
     # the internal app-proxy host. Fetch Metadata proves the browser classified
