@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.22"
+version: "0.1.23"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,10 +59,10 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.22 fixes the DATUM Configuration, Clients and Threads page
-  styling by correctly proxying relative assets, preserves the native DATUM
-  pages and Digest authentication, removes the duplicate floating toolbar,
-  and compacts the single Knatum header with all four shortcut logos in one row.
+  Version 0.1.23 restores the compact original Knatum navigation outline
+  height while keeping all four shortcuts in one row, and moves the rented-rig
+  explanation in DATUM Configuration onto its own line without changing the
+  native setting or its behavior.
 
 backupIgnore:
   - data/knots/blocks
