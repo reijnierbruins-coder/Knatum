@@ -662,7 +662,8 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
     assert "DATUM Gateway is restarting" in response.text
     assert "setTimeout(function()" in response.text
     assert 'href="/datum/"' in response.text
-    assert 'action="/config?knatum_continue=1"' in response.text or "action='/config?knatum_continue=1'" in response.text
+    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'name="knatum_continue" value="1"' in response.text or "name='knatum_continue' value='1'" in response.text
     assert "DATUM configuration saved" not in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
@@ -906,5 +907,7 @@ def test_datum_restart_continue_rewrite_adds_nonempty_digest_query():
     )
     rewritten = main.rewrite_datum_restart_continue_target(restart_page)
 
-    assert 'action="/config?knatum_continue=1"' in rewritten
+    assert 'action="/config"' in rewritten
+    assert 'name="knatum_continue" value="1"' in rewritten
     assert 'method="get"' in rewritten
+    assert "knatum_continue=1" not in rewritten.split("<form", 1)[1].split(">", 1)[0]
