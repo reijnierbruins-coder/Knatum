@@ -253,8 +253,8 @@ def rewrite_datum_miner_endpoint_label(content: str) -> str:
     # DATUM listens inside the container on 23338; Umbrel publishes 24338.
     # Only rewrite the advertised Stratum URL, not internal service traffic.
     return re.sub(
-        r"(stratum\\+tcp://[A-Za-z0-9.-]+):23338\\b",
-        r"\\1:24338",
+        r"(stratum\+tcp://[A-Za-z0-9.-]+):23338\b",
+        r"\1:24338",
         content,
         flags=re.IGNORECASE,
     )
