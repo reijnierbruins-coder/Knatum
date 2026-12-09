@@ -370,15 +370,18 @@ def test_browser_process_polyfill_is_loaded_before_wallet_dependencies():
     assert entry.index('import "./buffer-polyfill.js"') < entry.index('import * as bitcoin')
 
 
-def test_datum_is_embedded_in_knatum_shell_with_external_return_navigation():
+def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
     from pathlib import Path
 
     static = Path(__file__).resolve().parents[1] / "app" / "static"
     html = (static / "index.html").read_text()
     assert 'id="datum" class="panel dashboard-panel"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
-    assert 'href="/" target="_top" aria-label="Back to Knatum">← Back to Knatum</a>' in html
     assert 'href="#datum" data-tab="datum"' in html
-    # The return control is owned by Knatum; the upstream DATUM HTML is not modified.
+    assert "dashboard-panel-toolbar" not in html
+    assert html.count('class="topbar"') == 1
+    # Knots, three wallet shortcuts and Datum remain together in the single header.
+    for logo in ("knots.jpg", "wallet-generator.webp", "watch-only.webp", "offline-signer.webp", "datum.jpg"):
+        assert f"/knatum-assets/logos/{logo}" in html
     main_py = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
     assert "add_knatum_return_link" not in main_py
