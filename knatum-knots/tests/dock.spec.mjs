@@ -71,7 +71,7 @@ try {
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
   const payoutAddress = datumFrame.locator('#mining_pool_address')
-  await payoutAddress.fill('bc1qtestpayoutaddress')
+  await payoutAddress.fill('1BoatSLRHtKNngkdXEeobR76b53LETtpyT')
   const payoutFieldColors = await payoutAddress.evaluate(element => {
     const style = getComputedStyle(element)
     return {background: style.backgroundColor, color: style.color}
@@ -103,7 +103,7 @@ try {
   await datumFrame.getByRole('button', {name: 'Save'}).click()
   await Promise.all([addressPost, addressReload])
   const savedAddress = await datumFrame.locator('#mining_pool_address').inputValue()
-  if (savedAddress !== 'bc1qtestpayoutaddress') throw new Error('DATUM native save did not persist the submitted payout address: ' + savedAddress)
+  if (savedAddress !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') throw new Error('DATUM native save did not persist the submitted payout address: ' + savedAddress)
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration after save')
 
   // Changing the pool host is a native restart-triggering setting. DATUM's
@@ -115,13 +115,13 @@ try {
   await restartPost
   await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
   await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
-  await datumFrame.getByRole('button', {name: 'Continue'}).click()
   const restartedConfig = datumFramePage.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
+  await datumFrame.getByRole('button', {name: 'Continue'}).click()
   await restartedConfig
   const savedPoolHost = await datumFrame.locator('#datum_pool_host').inputValue()
   if (savedPoolHost !== 'pool.example') throw new Error('DATUM restart did not reload the saved pool host: ' + savedPoolHost)
-  if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== 'bc1qtestpayoutaddress') {
+  if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') {
     throw new Error('DATUM restart did not preserve the saved payout address')
   }
 
