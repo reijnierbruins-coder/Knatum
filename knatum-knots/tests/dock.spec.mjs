@@ -108,7 +108,7 @@ try {
 
   // Changing the pool host is a native restart-triggering setting. DATUM's
   // original restart page and Continue form must pass through unchanged.
-  await datumFrame.locator('#datum_pool_host').fill('pool.example')
+  await datumFrame.locator('#datum_pool_port').fill('28916')
   const restartPost = datumFramePage.waitForResponse(response =>
     response.url().endsWith('/config') && response.request().method() === 'POST' && response.status() === 302)
   await datumFrame.getByRole('button', {name: 'Save'}).click()
@@ -119,8 +119,8 @@ try {
     response.url().endsWith('/config') && response.request().method() === 'GET' && response.status() === 200)
   await datumFrame.getByRole('button', {name: 'Continue'}).click()
   await restartedConfig
-  const savedPoolHost = await datumFrame.locator('#datum_pool_host').inputValue()
-  if (savedPoolHost !== 'pool.example') throw new Error('DATUM restart did not reload the saved pool host: ' + savedPoolHost)
+  const savedPoolHost = await datumFrame.locator('#datum_pool_port').inputValue()
+  if (savedPoolHost !== '28916') throw new Error('DATUM restart did not reload the saved pool port: ' + savedPoolHost)
   if ((await datumFrame.locator('#mining_pool_address').inputValue()) !== '1BoatSLRHtKNngkdXEeobR76b53LETtpyT') {
     throw new Error('DATUM restart did not preserve the saved payout address')
   }
