@@ -41,6 +41,16 @@ DATUM_CONFIG_FILE = os.environ.get("DATUM_CONFIG_FILE", "/run/datum/datum_gatewa
 logger = logging.getLogger("knatum.proxy")
 app = FastAPI(title="Knatum", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/knatum-assets", StaticFiles(directory=STATIC), name="knatum-assets")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def knatum_favicon():
+    """Serve the existing Knettermans Knots pictogram as the browser-tab icon."""
+    return FileResponse(
+        STATIC / "logos" / "knots.jpg",
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
 
 
