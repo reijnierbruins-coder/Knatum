@@ -550,7 +550,7 @@ def test_datum_config_form_keeps_native_csrf_field_and_original_post_target(monk
     with TestClient(main.app) as client:
         response = client.get("/config", headers={"Authorization": digest})
     assert response.status_code == 200
-    assert 'action="/config"' in response.text or "action='/config'" in response.text
+    assert 'action="/config?knatum_continue=1"' in response.text or "action='/config?knatum_continue=1'" in response.text
     assert 'name="csrf" value="datum-native-token"' in response.text or "name='csrf' value='datum-native-token'" in response.text
 
 def test_datum_config_input_theme_keeps_address_field_dark():
@@ -859,3 +859,52 @@ def test_datum_namespaced_proxy_preserves_native_digest_uri_csrf_and_browser_ori
     assert forwarded["headers"]["origin"] == "http://192.168.1.208:8080"
     assert forwarded["headers"]["referer"] == "http://192.168.1.208:8080/datum/config"
     assert forwarded["headers"]["authorization"] == 'Digest username="admin", uri="/config"'
+
+
+
+def test_datum_restart_continue_target_preserves_digest_uri_through_proxy(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded.update({"method": method, "url": url, "headers": kwargs.get("headers", {})})
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=b"DATUM_CONFIG_RETURNED",
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    digest_uri = "/config?knatum_continue=1"
+    with TestClient(main.app) as client:
+        response = client.get(
+            digest_uri,
+            headers={"Authorization": f'Digest username="admin", uri="{digest_uri}"'},
+        )
+
+    assert response.status_code == 200
+    assert "DATUM_CONFIG_RETURNED" in response.text
+    assert forwarded["method"] == "GET"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + digest_uri
+    assert forwarded["headers"]["authorization"] == f'Digest username="admin", uri="{digest_uri}"'
+
+
+def test_datum_restart_continue_rewrite_adds_nonempty_digest_query():
+    from app import main
+
+    restart_page = (
+        '<form action="/config" method="get" name="continue_form"><button>Continue</button></form>'
+        '<div>DATUM Gateway is restarting... Please wait.</div>'
+    )
+    rewritten = main.rewrite_datum_restart_continue_target(restart_page)
+
+    assert 'action="/config?knatum_continue=1"' in rewritten
+    assert 'method="get"' in rewritten
