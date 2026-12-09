@@ -68,6 +68,15 @@ try {
     if (stylesheet !== '/datum/assets/style.css') throw new Error('DATUM ' + pageName + ' stylesheet path was not rewritten: ' + stylesheet)
   }
   await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
+  const payoutAddress = datumFrame.locator('#mining_pool_address')
+  await payoutAddress.fill('bc1qtestpayoutaddress')
+  const payoutFieldColors = await payoutAddress.evaluate(element => {
+    const style = getComputedStyle(element)
+    return {background: style.backgroundColor, color: style.color}
+  })
+  if (payoutFieldColors.background !== 'rgb(5, 5, 5)' || payoutFieldColors.color !== 'rgb(255, 255, 255)') {
+    throw new Error('DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldColors))
+  }
   if (await datumFramePage.evaluate(() => window.scrollY) > 1) throw new Error('DATUM configuration should open at the top')
   const rentedRigLabel = datumFrame.locator('label[for="stratum_vardiff_below_pool_min"]')
   await rentedRigLabel.waitFor({state: 'visible'})
