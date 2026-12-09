@@ -14,7 +14,7 @@ try {
   page.on('console', message => { if (message.type() === 'error') browserErrors.push(message.text()) })
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded', timeout: 60000})
   const checkDockLinks = async () => {
-    for (const [href, label] of [['/datum/open', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
+    for (const [href, label] of [['/wallet#datum', 'Datum'], ['/wallet#wallet-generator', 'Wallet Generator'], ['/wallet#watch', 'Wallet'], ['/wallet#signer', 'Signer']]) {
       const link = page.locator('a[href="' + href + '"]')
       await link.waitFor({state: 'visible', timeout: 30000})
       if ((await link.getAttribute('aria-label')) !== label) throw new Error('Wrong accessible label for ' + href)
@@ -33,35 +33,43 @@ try {
   await page.waitForURL(url => url.pathname === '/settings')
   await checkDockLinks()
   await page.getByRole('link', {name: 'Datum'}).click()
-  await page.waitForURL(url => url.pathname === '/datum/open')
-  await page.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
-  if (!(await page.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
-  if (!(await page.locator('code').filter({hasText: 'datum-ci-password'}).isVisible())) throw new Error('DATUM admin password is missing')
-  await page.getByRole('link', {name: 'Continue to Datum'}).click()
-  await page.waitForURL(url => url.pathname === '/datum/')
-  await page.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
-  await page.getByRole('link', {name: 'Config'}).click()
-  await page.waitForURL(url => url.pathname === '/config')
+  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#datum')
+  const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
+  const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
+  if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
+  await page.getByRole('link', {name: 'Back to Knatum'}).waitFor({state: 'visible'})
+  await datumFrame.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
+  if (!(await datumFrame.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
+  if (!(await datumFrame.locator('code').filter({hasText: 'datum-ci-password'}).isVisible())) throw new Error('DATUM admin password is missing')
+  await datumFrame.getByRole('link', {name: 'Continue to Datum'}).click()
+  await datumFramePage.waitForURL(url => url.pathname === '/datum/', {timeout: 30000})
+  await datumFrame.getByText('DATUM_PROXY_TEST').waitFor({state: 'visible'})
+  const configNavigation = datumFramePage.waitForURL(url => url.pathname === '/config', {timeout: 30000})
+  await datumFrame.getByRole('link', {name: 'Config'}).click()
+  await configNavigation
   // Chromium handles HTTP Digest's intermediate 401 challenge internally when
   // httpCredentials are configured; Playwright's page response events do not
   // consistently expose that handshake. Assert the authenticated page content
   // and stylesheet instead of counting browser-internal challenge responses.
-  await page.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
-  const configBackground = await page.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
+  await datumFrame.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
+  const configBackground = await datumFrame.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
   if (configBackground !== 'rgb(10, 20, 30)') throw new Error('DATUM configuration stylesheet was not applied: ' + configBackground)
 
   // The same browser credentials must work across every native DATUM admin page and action.
-  await page.goto(baseUrl + '/clients', {waitUntil: 'domcontentloaded'})
-  await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
-  await page.goto(baseUrl + '/threads', {waitUntil: 'domcontentloaded'})
-  await page.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
-  const commandStatus = await page.evaluate(async () => {
+  await datumFramePage.goto(new URL('/clients', baseUrl).toString())
+  await datumFramePage.waitForURL(url => url.pathname === '/clients', {timeout: 30000})
+  await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  await datumFramePage.goto(new URL('/threads', baseUrl).toString())
+  await datumFramePage.waitForURL(url => url.pathname === '/threads', {timeout: 30000})
+  await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  const commandStatus = await datumFrame.locator('body').evaluate(async () => {
     const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
     return response.status
   })
   if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
-  // Unit tests separately verify that the upstream Digest challenge advertises
-  // domain="/"; this browser flow verifies that Chromium reuses those credentials.
+  // Return navigation belongs to Knatum, outside the embedded DATUM document.
+  await page.getByRole('link', {name: 'Back to Knatum'}).click()
+  await page.waitForURL(url => url.pathname === '/')
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')

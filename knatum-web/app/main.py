@@ -130,13 +130,39 @@ def current_datum_admin_password() -> str:
 
 
 def rewrite_datum_root_paths(content: str, prefix: str) -> str:
-    """Keep every root-relative DATUM page, asset and API request under /datum."""
+    """Keep DATUM navigation, stylesheets and assets inside its reverse-proxy namespace."""
     if not prefix:
         return content
+
+    # DATUM's Status/Home control points to the upstream root. In Knatum that
+    # root belongs to Knots, so rewrite exact root-only URLs to DATUM's root.
+    content = re.sub(
+        r'(?P<lead>["\'\x60(=])/(?P<quote>["\'\x60])',
+        lambda match: match.group("lead") + prefix + "/" + match.group("quote"),
+        content,
+    )
+
+    # Some DATUM admin templates use relative asset paths. Because /config,
+    # /clients and /threads must stay at the origin root for HTTP Digest, those
+    # relative URLs would otherwise resolve against Knots (and lose DATUM CSS).
+    relative_asset = re.compile(
+        r'(?P<attr>\b(?:href|src)\s*=\s*)(?P<quote>["\'\x60])'
+        r'(?!/|#|[a-z][a-z0-9+.-]*:)(?P<path>(?:assets|static|css|js|fonts|images)/[^"\'\x60]+)(?P=quote)',
+        re.IGNORECASE,
+    )
+    content = relative_asset.sub(
+        lambda match: match.group("attr") + match.group("quote")
+        + prefix + "/" + match.group("path") + match.group("quote"),
+        content,
+    )
+
+    # Rewrite remaining root-relative paths, but preserve routes whose exact
+    # URI is part of DATUM's Digest authentication contract.
     pattern = re.compile(
-        r"""(?P<lead>["'`(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|config(?:/|["'?#])|clients(?:/|["'?#])|threads(?:/|["\'?#])|cmd(?:/|["\'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
+        r"""(?P<lead>["'\x60(=])/(?!(?:/|datum(?:/|["'?#])|knatum-assets(?:/|["'?#])|wallet(?:/|["'?#])|config(?:/|["'?#])|clients(?:/|["'?#])|threads(?:/|["'?#])|cmd(?:/|["'?#])|knatum-api(?:/|["'?#])))(?P<path>[A-Za-z0-9._~!$&()*+,;=:@%/?#-]+)"""
     )
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
+
 
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:

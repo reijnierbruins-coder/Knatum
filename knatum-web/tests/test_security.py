@@ -36,8 +36,8 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     assert 'href="/wallet#watch"' in html
     assert 'href="/wallet#signer"' in html
     assert 'href="/"' in html
-    assert 'href="/datum/open"' in html
-    assert "<iframe" not in html
+    assert 'href="#datum"' in html
+    assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
     app_js = (static / "app.js").read_text()
     assert 'activateTab("watch")' in app_js
     assert "/knatum-api/wallet/scan" in app_js
@@ -119,7 +119,7 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
             if url.endswith("/"):
                 body = (
                     '<!doctype html><html><head><title>DATUM</title></head>'
-                    '<body><a href="/config">Config</a>'
+                    '<body><a href="/">Status</a><a href="/config">Config</a>'
                     '<script src="/assets/app.js"></script></body></html>'
                 )
                 return httpx.Response(200, headers={"content-type": "text/html"}, content=body,
@@ -137,6 +137,7 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
         home = client.get("/datum/")
         assert home.status_code == 200
         assert 'id="knatum-return-nav"' not in home.text
+        assert 'href="/datum/">Status</a>' in home.text
         assert 'href="/config"' in home.text
         assert 'src="/datum/assets/app.js"' in home.text
 
@@ -153,6 +154,47 @@ def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
             main.DATUM_DASHBOARD_URL + "/assets/app.js",
             main.DATUM_DASHBOARD_URL + "/config",
         ]
+
+
+
+def test_datum_admin_pages_keep_layout_assets_and_status_navigation(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    requested = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            requested.append(url)
+            body = (
+                '<!doctype html><html><head><title>DATUM admin</title>'
+                '<link rel="stylesheet" href="assets/admin.css"></head><body>'
+                '<a href="/">Status</a><a href="/config">Config</a>'
+                '<script src="assets/admin.js"></script><main>DATUM admin page</main>'
+                '</body></html>'
+            )
+            return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"},
+                                  content=body, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        for path in ("/config", "/clients", "/threads"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert 'href="/datum/assets/admin.css"' in response.text
+            assert 'src="/datum/assets/admin.js"' in response.text
+            assert 'href="/datum/">Status</a>' in response.text
+            assert 'href="/config">Config</a>' in response.text
+
+    assert requested == [
+        main.DATUM_DASHBOARD_URL + "/config",
+        main.DATUM_DASHBOARD_URL + "/clients",
+        main.DATUM_DASHBOARD_URL + "/threads",
+    ]
 
 
 def test_knatum_shows_datum_credentials_and_keeps_app_password_configured():
@@ -326,3 +368,17 @@ def test_browser_process_polyfill_is_loaded_before_wallet_dependencies():
     assert 'import process from "process"' in polyfill
     assert "globalThis.process = process" in polyfill
     assert entry.index('import "./buffer-polyfill.js"') < entry.index('import * as bitcoin')
+
+
+def test_datum_is_embedded_in_knatum_shell_with_external_return_navigation():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "app" / "static"
+    html = (static / "index.html").read_text()
+    assert 'id="datum" class="panel dashboard-panel"' in html
+    assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
+    assert 'href="/" target="_top" aria-label="Back to Knatum">← Back to Knatum</a>' in html
+    assert 'href="#datum" data-tab="datum"' in html
+    # The return control is owned by Knatum; the upstream DATUM HTML is not modified.
+    main_py = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text()
+    assert "add_knatum_return_link" not in main_py
