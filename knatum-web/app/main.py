@@ -796,12 +796,12 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
     # Match wallet_engine.find_next_indices exactly: discover sequentially from
     # index zero and stop each branch after 75 consecutive unused addresses.
     used = []
+    address_by_path = {(meta["branch"], meta["index"]): address for address, meta in address_map.items()}
     last = {0: -1, 1: -1}
     for branch in (0, 1):
         gap = 0
         for index in range(5000):
-            address = next((candidate for candidate, meta in address_map.items()
-                            if meta["branch"] == branch and meta["index"] == index), None)
+            address = address_by_path.get((branch, index))
             if address is None:
                 raise HTTPException(status_code=502, detail="Knots address derivation returned an incomplete descriptor range.")
             if address in used_addresses:
