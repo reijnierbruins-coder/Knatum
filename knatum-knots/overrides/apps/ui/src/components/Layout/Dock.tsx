@@ -29,7 +29,7 @@ export default function Dock({className}: {className?: string}) {
 				</TabsList>
 				<DockExternalLink href='/wallet#datum' image='/knatum-assets/logos/datum.jpg' label='Datum' />
 				<DockExternalLink href='/wallet#wallet-generator' image='/knatum-assets/logos/wallet-generator.webp' label='Wallet Generator' />
-				<DockExternalLink href='/wallet#watch' image='/knatum-assets/logos/watch-only.webp' label='Wallet' />
+				<DockExternalLink href='/wallet#watch' image='/knatum-assets/logos/watch-only.svg' label='Wallet' />
 				<DockExternalLink href='/wallet#signer' image='/knatum-assets/logos/offline-signer.webp' label='Signer' />
 			</div>
 		</Tabs>
