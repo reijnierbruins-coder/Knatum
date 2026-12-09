@@ -279,13 +279,13 @@ def rewrite_datum_config_style(content: str) -> str:
 def inject_knatum_favicon(content: str) -> str:
     """Replace upstream Knots favicon declarations with Knatum's own pictogram."""
     content = re.sub(
-        r"<link\\b(?=[^>]*\\brel\\s*=\\s*[\"'](?:shortcut\\s+)?icon[\"'])[^>]*>",
+        r"""<link\b(?=[^>]*\brel\s*=\s*["'](?:shortcut\s+)?icon["'])[^>]*>""",
         "",
         content,
         flags=re.IGNORECASE,
     )
     link = '<link rel="icon" type="image/svg+xml" href="/knatum-assets/logos/knots-favicon.svg?v=0.1.29">'
-    head = re.search(r"</head\\s*>", content, re.IGNORECASE)
+    head = re.search(r"</head\s*>", content, re.IGNORECASE)
     if head:
         return content[:head.start()] + link + content[head.start():]
     return link + content
