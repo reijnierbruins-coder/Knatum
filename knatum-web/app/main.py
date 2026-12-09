@@ -147,12 +147,12 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     # relative URLs would otherwise resolve against Knots (and lose DATUM CSS).
     relative_asset = re.compile(
         r'(?P<attr>\b(?:href|src)\s*=\s*)(?P<quote>["\'\x60])'
-        r'(?!/|#|[a-z][a-z0-9+.-]*:)(?P<path>(?:assets|static|css|js|fonts|images)/[^"\'\x60]+)(?P=quote)',
+        r'(?!/|#|[a-z][a-z0-9+.-]*:)(?P<path>(?:\./)?(?:assets|static|css|js|fonts|images)/[^"\'\x60]+)(?P=quote)',
         re.IGNORECASE,
     )
     content = relative_asset.sub(
         lambda match: match.group("attr") + match.group("quote")
-        + prefix + "/" + match.group("path") + match.group("quote"),
+        + prefix + "/" + match.group("path").removeprefix("./") + match.group("quote"),
         content,
     )
 

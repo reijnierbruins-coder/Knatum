@@ -37,7 +37,7 @@ try {
   const datumFrame = page.frameLocator('iframe[title="Knettermans Datum"]')
   const datumFramePage = page.frames().find(frame => frame.url().includes('/datum/open'))
   if (!datumFramePage) throw new Error('Embedded DATUM frame was not created')
-  await page.getByRole('link', {name: 'Back to Knatum'}).waitFor({state: 'visible'})
+  if (await page.locator('.dashboard-panel-toolbar').count()) throw new Error('Duplicate floating Datum toolbar is still present')
   await datumFrame.getByRole('heading', {name: 'Knettermans Datum'}).waitFor({state: 'visible'})
   if (!(await datumFrame.getByText('admin', {exact: true}).isVisible())) throw new Error('DATUM admin username is missing')
   if (!(await datumFrame.locator('code').filter({hasText: 'datum-ci-password'}).isVisible())) throw new Error('DATUM admin password is missing')
@@ -51,25 +51,33 @@ try {
   // httpCredentials are configured; Playwright's page response events do not
   // consistently expose that handshake. Assert the authenticated page content
   // and stylesheet instead of counting browser-internal challenge responses.
-  await datumFrame.getByText('DATUM_CONFIG_TEST').waitFor({state: 'visible'})
-  const configBackground = await datumFrame.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
-  if (configBackground !== 'rgb(10, 20, 30)') throw new Error('DATUM configuration stylesheet was not applied: ' + configBackground)
+  const assertNativeDatumLayout = async (marker, pageName) => {
+    await datumFrame.getByText(marker).waitFor({state: 'visible'})
+    await datumFrame.locator('.container .header').waitFor({state: 'visible'})
+    await datumFrame.locator('.menu-container').waitFor({state: 'visible'})
+    await datumFrame.locator('.tables-container .table-wrapper .table-container').waitFor({state: 'visible'})
+    const background = await datumFrame.locator('body').evaluate(element => getComputedStyle(element).backgroundColor)
+    if (background !== 'rgb(10, 20, 30)') throw new Error('DATUM ' + pageName + ' stylesheet was not applied: ' + background)
+    const stylesheet = await datumFrame.locator('link[rel="stylesheet"]').getAttribute('href')
+    if (stylesheet !== '/datum/assets/style.css') throw new Error('DATUM ' + pageName + ' stylesheet path was not rewritten: ' + stylesheet)
+  }
+  await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration')
 
-  // The same browser credentials must work across every native DATUM admin page and action.
+  // The same browser credentials and native page layout must work across every DATUM admin page and action.
   await datumFramePage.goto(new URL('/clients', baseUrl).toString())
   await datumFramePage.waitForURL(url => url.pathname === '/clients', {timeout: 30000})
-  await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  await assertNativeDatumLayout('DATUM_ADMIN_PAGE_TEST', 'clients')
   await datumFramePage.goto(new URL('/threads', baseUrl).toString())
   await datumFramePage.waitForURL(url => url.pathname === '/threads', {timeout: 30000})
-  await datumFrame.getByText('DATUM_ADMIN_PAGE_TEST').waitFor({state: 'visible'})
+  await assertNativeDatumLayout('DATUM_ADMIN_PAGE_TEST', 'threads')
   const commandStatus = await datumFrame.locator('body').evaluate(async () => {
     const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
     return response.status
   })
   if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
   // Return navigation belongs to Knatum, outside the embedded DATUM document.
-  await page.getByRole('link', {name: 'Back to Knatum'}).click()
-  await page.waitForURL(url => url.pathname === '/')
+  await page.getByRole('link', {name: 'Wallet Generator'}).click()
+  await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')
   await page.goto(baseUrl, {waitUntil: 'domcontentloaded'})
   await page.getByRole('link', {name: 'Wallet Generator'}).click()
   await page.waitForURL(url => url.pathname === '/wallet' && url.hash === '#wallet-generator')

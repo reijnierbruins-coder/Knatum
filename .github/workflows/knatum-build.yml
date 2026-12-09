@@ -137,7 +137,7 @@ jobs:
           assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
           assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert '<iframe title="Knettermans Datum" src="/datum/open"' in index_html and 'href="/" target="_top"' in index_html and 'href="#datum"' in index_html
+          assert '<iframe title="Knettermans Datum" src="/datum/open"' in index_html and 'href="#datum"' in index_html and 'dashboard-panel-toolbar' not in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
           assert 'activateTab("watch")' in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
