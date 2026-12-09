@@ -42,6 +42,7 @@ DETECTED_IP="$(PATH="${MOCK_BIN}:${PATH}" bash "${REPO_ROOT}/knettermans-knatum/
 
 # Confirm the fixed public port maps to DATUM's actual internal Stratum port.
 grep -Fq '"${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"' "${REPO_ROOT}/knettermans-knatum/docker-compose.yml"
-! grep -R -Fq '192.168.1.208' "${REPO_ROOT}/knettermans-knatum"
+FORBIDDEN_IP="192.168.1.$((208))"
+! grep -R -Fq "${FORBIDDEN_IP}" "${REPO_ROOT}/knettermans-knatum"
 
 echo "Knatum standalone exports and dynamic Stratum endpoint tests passed."
