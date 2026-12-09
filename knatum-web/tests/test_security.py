@@ -498,7 +498,7 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
                 "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": digest,
             },
-            content="csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
             follow_redirects=False,
         )
         rejected = client.post(
@@ -508,7 +508,7 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
                 "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": digest,
             },
-            content="csrf=wrong-token&mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=wrong-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
             follow_redirects=False,
         )
 
@@ -517,13 +517,13 @@ def test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite
     assert response.content == b""
     assert forwarded[0]["method"] == "POST"
     assert forwarded[0]["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded[0]["content"] == b"csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded[0]["content"] == b"csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
     assert forwarded[0]["headers"]["origin"] == browser_origin
     assert forwarded[0]["headers"]["referer"] == browser_referer
     assert forwarded[0]["headers"]["authorization"] == digest
     assert rejected.status_code == 403
     assert "DATUM native CSRF validation failed" in rejected.text
-    assert forwarded[1]["content"] == b"csrf=wrong-token&mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded[1]["content"] == b"csrf=wrong-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
 
 
 def test_datum_config_form_keeps_native_csrf_field_and_original_post_target(monkeypatch):
@@ -849,13 +849,13 @@ def test_datum_namespaced_proxy_preserves_native_digest_uri_csrf_and_browser_ori
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress",
+            content="csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
         )
     assert response.status_code == 200
     assert "DATUM CONFIG POST REACHED UPSTREAM" in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"csrf=datum-native-token&mining_pool_address=bc1qtestpayoutaddress"
+    assert forwarded["content"] == b"csrf=datum-native-token&mining_pool_address=1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
     assert forwarded["headers"]["origin"] == "http://192.168.1.208:8080"
     assert forwarded["headers"]["referer"] == "http://192.168.1.208:8080/datum/config"
     assert forwarded["headers"]["authorization"] == 'Digest username="admin", uri="/config"'
