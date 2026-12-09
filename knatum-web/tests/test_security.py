@@ -692,12 +692,12 @@ def test_knatum_browser_favicon_uses_existing_knots_pictogram():
 
     static = Path(__file__).resolve().parents[1] / "app" / "static"
     html = (static / "index.html").read_text()
-    assert '<link rel="icon" type="image/jpeg" href="/favicon.ico?v=0.1.28">' in html
+    assert 'href="/knatum-assets/logos/knots-favicon.svg?v=0.1.29"' in html
     with TestClient(app) as client:
         response = client.get("/favicon.ico")
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("image/jpeg")
-    assert response.content == (static / "logos" / "knots.jpg").read_bytes()
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.content == (static / "logos" / "knots-favicon.svg").read_bytes()
 
 
 def test_same_site_origin_matches_umbrel_forwarded_public_host():
