@@ -95,6 +95,17 @@ try {
   const rentedRigLabelText = await rentedRigLabel.evaluate(element => element.innerText)
   if (!rentedRigLabelText.includes('minimum difficulty\n(work stays committed at the minimum; recommended for rented rigs)')) throw new Error('DATUM rented-rig explanation must begin on a new line: ' + JSON.stringify(rentedRigLabelText))
 
+  // Submit the real DATUM form through the embedded proxy. The fixture accepts
+  // the write only when DATUM's own hidden CSRF token and Digest auth survive.
+  await datumFrame.getByRole('button', {name: 'Save'}).click()
+  await datumFrame.getByText('Changes Successful').waitFor({state: 'visible', timeout: 30000})
+  await datumFrame.getByText('DATUM Gateway is restarting... Please wait a few seconds before continuing.').waitFor({state: 'visible'})
+  await datumFrame.getByRole('button', {name: 'Continue'}).click()
+  await datumFramePage.waitForURL(url => url.pathname === '/config', {timeout: 30000})
+  const savedAddress = await datumFrame.locator('#mining_pool_address').inputValue()
+  if (savedAddress !== 'bc1qtestpayoutaddress') throw new Error('DATUM native save did not persist the submitted payout address: ' + savedAddress)
+  await assertNativeDatumLayout('DATUM_CONFIG_TEST', 'configuration after save')
+
   // The same browser credentials and native page layout must work across every DATUM admin page and action.
   await datumFramePage.goto(new URL('/clients', baseUrl).toString())
   await datumFramePage.waitForURL(url => url.pathname === '/clients', {timeout: 30000})
@@ -103,7 +114,7 @@ try {
   await datumFramePage.waitForURL(url => url.pathname === '/threads', {timeout: 30000})
   await assertNativeDatumLayout('DATUM_ADMIN_PAGE_TEST', 'threads')
   const commandStatus = await datumFrame.locator('body').evaluate(async () => {
-    const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=test'})
+    const response = await fetch('/cmd', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'csrf=knatum-ci-native-csrf-token'})
     return response.status
   })
   if (commandStatus !== 200) throw new Error('DATUM command endpoint rejected the already-authenticated credentials: HTTP ' + commandStatus)
