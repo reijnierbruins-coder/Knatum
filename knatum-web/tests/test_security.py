@@ -652,7 +652,7 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
                 "Sec-Fetch-Site": "same-site", "Content-Type": "application/x-www-form-urlencoded",
                 "Authorization": 'Digest username="admin", uri="/config"',
             },
-            content="csrf=datum-native-token&datum_pool_host=pool.example",
+            content="csrf=datum-native-token&datum_pool_port=28916",
             follow_redirects=False,
         )
 
@@ -666,7 +666,7 @@ def test_datum_native_restart_page_is_forwarded_without_knatum_replacement(monke
     assert "DATUM configuration saved" not in response.text
     assert forwarded["method"] == "POST"
     assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
-    assert forwarded["content"] == b"csrf=datum-native-token&datum_pool_host=pool.example"
+    assert forwarded["content"] == b"csrf=datum-native-token&datum_pool_port=28916"
 
 
 def test_datum_config_validation_errors_are_not_mistaken_for_restart(monkeypatch):
