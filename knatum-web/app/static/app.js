@@ -40,8 +40,29 @@ async function getNodeStatus(){
  }
 }
 async function getDatumStatus(){try{const r=await fetch("/knatum-api/datum/status",{signal:AbortSignal.timeout(8000)});const d=await r.json();if(!r.ok||!d.online)throw new Error(d.error||"DATUM Gateway unavailable");$("datum-pill").textContent="Online";$("datum-pill").className="pill online";$("datum-summary").textContent="DATUM Gateway API reachable";const stats=d.stats||{};const value=(name)=>stats[name]?.text||"—";$("datum-connections").textContent=value("Connections");$("datum-hashrate").textContent=value("Hashrate");$("datum-reward").textContent=value("Block template reward");$("datum-shares").textContent=value("Shares (A/R)");if(d.job){$("datum-job").textContent="Block "+(d.job.height??"—")+" · "+(d.job.reward_xbt??"—")+" XBT reward · "+(d.job.transactions??"—")+" transactions";}else{$("datum-job").textContent="Current job details are not exposed by the optional DATUM JSON API.";}return d;}catch(e){$("datum-pill").textContent="Offline";$("datum-pill").className="pill offline";$("datum-summary").textContent=e.name==="TimeoutError"?"DATUM status check timed out":e.message;$("datum-job").textContent="No current job information available.";$("datum-connections").textContent=$("datum-hashrate").textContent=$("datum-reward").textContent=$("datum-shares").textContent="—";return null;}}
+function scrollWorkspaceToTop(){window.scrollTo(0,0);}
 function activateTab(tabId){if(!tabId||!$(tabId)||!$(tabId).classList.contains("panel"))return;document.querySelectorAll(".tab").forEach(link=>{const active=link.dataset.tab===tabId;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});document.querySelectorAll(".panel").forEach(panel=>panel.classList.toggle("active",panel.id===tabId));}
-function setupTabs(){document.querySelectorAll(".tab,.wallet-shortcut,.brand-shortcut").forEach(link=>link.addEventListener("click",()=>activateTab(link.dataset.tab)));const activateFromHash=()=>{const id=location.hash.slice(1);if(id)activateTab(id);};window.addEventListener("hashchange",activateFromHash);if(location.hash)activateFromHash();else activateTab("watch");}
+function setupTabs(){
+ history.scrollRestoration="manual";
+ document.querySelectorAll(".tab,.wallet-shortcut,.brand-shortcut").forEach(link=>link.addEventListener("click",event=>{
+  const tabId=link.dataset.tab;
+  if(!tabId)return;
+  event.preventDefault();
+  const target=new URL(link.href,location.href);
+  if(target.pathname!==location.pathname){location.assign(target.href);return;}
+  activateTab(tabId);
+  history.pushState(null,"",target.pathname+target.search+target.hash);
+  scrollWorkspaceToTop();
+ }));
+ const activateFromHash=()=>{const id=location.hash.slice(1);if(id)activateTab(id);scrollWorkspaceToTop();};
+ window.addEventListener("hashchange",activateFromHash);
+ window.addEventListener("popstate",activateFromHash);
+ window.addEventListener("pageshow",scrollWorkspaceToTop);
+ const datumFrame=document.querySelector("#datum iframe");
+ if(datumFrame)datumFrame.addEventListener("load",()=>{try{datumFrame.contentWindow.scrollTo(0,0);}catch{}});
+ if(location.hash)activateTab(location.hash.slice(1));else activateTab("watch");
+ scrollWorkspaceToTop();
+}
 function buildBranchScan(branch,rangeEnd,unspents){const addresses=Array.from({length:rangeEnd+1},(_,index)=>({...derive(branch,index),history:[],unspent:[]}));for(const u of unspents.filter(item=>item.branch===branch)){const address=addresses[u.index];if(address)address.unspent.push({tx_hash:u.txid,tx_pos:u.vout,value:u.value_sats,height:u.height,confirmations:u.confirmations,coinbase:u.coinbase,scriptPubKey:u.script_pub_key});}const used=addresses.filter(address=>address.unspent.length);return {addresses,lastUsed:used.length?Math.max(...used.map(address=>address.index)):-1,transactions:{}};}
 function renderWallet(){
  const receive=scanData.branches[0],change=scanData.branches[1];
