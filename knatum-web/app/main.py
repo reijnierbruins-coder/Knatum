@@ -14,7 +14,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 from pathlib import Path
 from decimal import Decimal
 from typing import Any
@@ -51,7 +51,15 @@ def knatum_favicon():
         media_type="image/svg+xml",
         headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"},
     )
-READ_METHODS = {"getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount", "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout"}
+READ_METHODS = {
+    "getblockchaininfo", "getnetworkinfo", "getmempoolinfo", "getblockcount",
+    "getmininginfo", "getdescriptorinfo", "scantxoutset", "gettxout",
+    "getblockhash", "getblockheader", "listwallets", "loadwallet", "createwallet",
+    "listdescriptors", "importdescriptors", "rescanblockchain", "getwalletinfo",
+    "getbalances", "listtransactions", "listunspent", "listreceivedbyaddress",
+    "listsinceblock", "gettransaction", "getaddressinfo", "listlockunspent",
+    "lockunspent", "walletcreatefundedpsbt", "walletprocesspsbt",
+}
 
 
 def _origin_matches_host(origin: str, host: str, scheme_hint: str | None = None) -> bool:
@@ -128,7 +136,7 @@ def same_origin(request: Request) -> None:
     raise HTTPException(status_code=403, detail="Same-origin request required")
 
 
-def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None) -> Any:
+def rpc(method: str, params: list[Any] | None = None, timeout: float | None = None, wallet: str | None = None) -> Any:
     if method not in READ_METHODS | {"finalizepsbt", "testmempoolaccept", "decoderawtransaction", "sendrawtransaction"}:
         raise HTTPException(status_code=404, detail="RPC method is not exposed")
     try:
@@ -143,8 +151,13 @@ def rpc(method: str, params: list[Any] | None = None, timeout: float | None = No
             raise HTTPException(status_code=503, detail="Knots RPC authentication is not configured") from None
     import base64
     payload = json.dumps({"jsonrpc": "1.0", "id": "knatum", "method": method, "params": params or []}).encode()
+    rpc_url = RPC_URL
+    if wallet:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", wallet):
+            raise HTTPException(status_code=400, detail="Invalid descriptor wallet name")
+        rpc_url = RPC_URL.rstrip("/") + "/wallet/" + quote(wallet, safe="")
     request = urllib.request.Request(
-        RPC_URL, data=payload,
+        rpc_url, data=payload,
         headers={"Authorization": "Basic " + base64.b64encode(auth).decode("ascii"),
                  "Content-Type": "application/json"},
         method="POST",
@@ -695,47 +708,178 @@ async def datum_status():
 
 @app.post("/knatum-api/wallet/scan")
 def scan_wallet_rpc(body: WalletScan, request: Request):
+    """Import and query the same persistent descriptor wallet used by Android Beta 1.14.5."""
     same_origin(request)
     xpub = body.account_xpub.strip()
     alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     if not xpub.startswith("xpub") or any(char not in alphabet for char in xpub):
         raise HTTPException(status_code=400, detail="Enter a valid mainnet account xpub; private keys are not accepted.")
     fingerprint = body.fingerprint.lower()
-    descriptors = []
-    for branch in (0, 1):
-        raw_descriptor = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
-        info = rpc("getdescriptorinfo", [raw_descriptor])
-        descriptors.append({"desc": info["descriptor"], "range": [0, body.range_end]})
-    scan = rpc("scantxoutset", ["start", descriptors], timeout=900)
-    if not scan or not scan.get("success"):
-        raise HTTPException(status_code=502, detail="Knots could not complete the wallet UTXO scan.")
-    unspents = []
-    for item in scan.get("unspents", []):
-        match = re.search(r"/([01])/(\d+)\)?(?:#|$)", item.get("desc", ""))
-        if not match:
-            continue
-        txid, vout = item.get("txid"), int(item.get("vout", -1))
-        if not txid or vout < 0:
-            continue
-        current = rpc("gettxout", [txid, vout, True])
-        if not current:
-            continue
-        value_sats = int(Decimal(str(item["amount"])) * Decimal(100_000_000))
-        unspents.append({
-            "txid": txid, "vout": vout, "branch": int(match.group(1)),
-            "index": int(match.group(2)), "value_sats": value_sats,
-            "height": int(item.get("height", 0)),
-            "confirmations": int(current.get("confirmations", 0)),
-            "coinbase": bool(current.get("coinbase", False)),
-            "script_pub_key": current.get("scriptPubKey", {}).get("hex", ""),
-        })
-    return {
-        "height": int(scan.get("height", 0)),
-        "bestblock": scan.get("bestblock"),
-        "range_end": body.range_end,
-        "unspents": unspents,
-        "history_available": False,
-    }
+    if not re.fullmatch(r"[0-9a-f]{8}", fingerprint):
+        raise HTTPException(status_code=400, detail="Master fingerprint must be 8 hexadecimal characters.")
+
+    import hashlib
+    wallet_suffix = hashlib.sha256(xpub.encode("utf-8")).hexdigest()[:8]
+    wallet_name = f"knettermans_watchonly_{fingerprint}_{wallet_suffix}"
+
+    def wallet_call(method: str, params: list[Any] | None = None, timeout: float | None = None):
+        return rpc(method, params, timeout=timeout, wallet=wallet_name)
+
+    try:
+        chain_info = rpc("getblockchaininfo")
+        chain = chain_info.get("chain")
+        height = int(chain_info.get("blocks", 0))
+        if chain != "main":
+            raise HTTPException(status_code=400, detail=f"Node is on '{chain}', not XBT mainnet")
+        if height < 961640:
+            raise HTTPException(status_code=400, detail=f"Node height {height} is below the XBT BLAKE2b activation height")
+        best = chain_info.get("bestblockhash", "")
+        header = rpc("getblockheader", [best, True])
+        if int(header.get("header_version", 0)) != 2:
+            raise HTTPException(status_code=400, detail="The node's best block does not report header_version=2. Check that this is the correct XBT BLAKE2b Knots node.")
+
+        prune_height = int(chain_info.get("pruneheight", 0) or 0)
+        rescan_start = prune_height if prune_height > 0 else 0
+        if rescan_start > height:
+            raise HTTPException(status_code=502, detail="Node's retained block range starts after the current tip")
+        rescan_hash = rpc("getblockhash", [rescan_start])
+        rescan_header = rpc("getblockheader", [rescan_hash, True])
+        descriptor_timestamp = int(rescan_header.get("time", 0)) + 7200
+
+        loaded = rpc("listwallets") or []
+        if wallet_name not in loaded:
+            try:
+                rpc("loadwallet", [wallet_name])
+            except HTTPException:
+                try:
+                    rpc("createwallet", [wallet_name, True, True, "", False, True], timeout=120)
+                except HTTPException:
+                    rpc("loadwallet", [wallet_name], timeout=120)
+
+        wallet_info = wallet_call("getwalletinfo") or {}
+        if wallet_info.get("private_keys_enabled", True):
+            raise HTTPException(status_code=400, detail="Safety check failed: node wallet is not enforced watch-only")
+        if not wallet_info.get("descriptors", False):
+            raise HTTPException(status_code=400, detail="Safety check failed: node wallet is not descriptor-based")
+
+        descriptors = []
+        for branch_index, internal in ((0, False), (1, True)):
+            raw_descriptor = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch_index}/*)"
+            info = rpc("getdescriptorinfo", [raw_descriptor])
+            descriptors.append({
+                "desc": info["descriptor"], "internal": internal, "active": True,
+                "range": [0, 5000], "next_index": 0, "timestamp": descriptor_timestamp,
+            })
+
+        listed = wallet_call("listdescriptors", [False]) or {}
+        known = {item.get("desc") for item in listed.get("descriptors", [])}
+        requests = [item for item in descriptors if item["desc"] not in known]
+        if requests:
+            imported = wallet_call("importdescriptors", [requests], timeout=900) or []
+            for result in imported:
+                if not result.get("success"):
+                    raise HTTPException(status_code=502, detail=f"Descriptor import failed: {result.get('error', 'unknown error')}")
+                warnings = result.get("warnings") or []
+                if warnings:
+                    raise HTTPException(status_code=502, detail="Descriptor import warning: " + "; ".join(map(str, warnings))[:300])
+
+        wallet_info = wallet_call("getwalletinfo") or {}
+        processed = wallet_info.get("lastprocessedblock") or {}
+        processed_height = int(processed.get("height", -1)) if isinstance(processed, dict) else -1
+        if not requests and processed_height < height:
+            wallet_call("rescanblockchain", [rescan_start, height], timeout=900)
+
+        wallet_info = wallet_call("getwalletinfo") or {}
+        if wallet_info.get("private_keys_enabled", True) or not wallet_info.get("descriptors", False):
+            raise HTTPException(status_code=502, detail="Descriptor wallet safety verification failed after import")
+
+        balances = wallet_call("getbalances") or {}
+        watch = balances.get("watchonly") or balances.get("mine") or {}
+        transactions = wallet_call("listtransactions", ["*", 1000, 0, True]) or []
+        utxos = wallet_call("listunspent", [0, 9999999, [], True]) or []
+        received = wallet_call("listreceivedbyaddress", [0, False, True]) or []
+        since = wallet_call("listsinceblock", [None, 1, True, False, True]) or {}
+        since_transactions = since.get("transactions") or []
+
+        used_addresses = set()
+        received_by_address = {}
+        for item in received:
+            address = item.get("address", "")
+            if address:
+                used_addresses.add(address)
+                received_by_address[address] = item
+        for item in since_transactions:
+            address = item.get("address", "")
+            if address:
+                used_addresses.add(address)
+        for item in utxos:
+            address = item.get("address", "")
+            if address:
+                used_addresses.add(address)
+
+        used_rows = []
+        for address in sorted(used_addresses):
+            received_item = received_by_address.get(address, {})
+            used_rows.append({
+                "address": address, "amount": str(received_item.get("amount", "0")),
+                "confirmations": int(received_item.get("confirmations", 0)),
+                "label": received_item.get("label", ""),
+            })
+
+        tx_time_by_id = {}
+        generated_txids = set()
+        for tx in transactions:
+            txid = tx.get("txid", "")
+            if txid:
+                tx_time_by_id[txid] = int(tx.get("blocktime", tx.get("time", tx.get("timereceived", 0))) or 0)
+                if tx.get("generated") or tx.get("category") in {"generate", "immature"}:
+                    generated_txids.add(txid)
+        for item in utxos:
+            txid = item.get("txid", "")
+            if txid and not tx_time_by_id.get(txid):
+                try:
+                    detail = wallet_call("gettransaction", [txid, True, True])
+                    tx_time_by_id[txid] = int(detail.get("blocktime", detail.get("time", 0)) or 0)
+                except HTTPException:
+                    tx_time_by_id[txid] = 0
+
+        normalized_utxos = []
+        for item in utxos:
+            txid = item.get("txid", "")
+            confirmations = int(item.get("confirmations", 0))
+            block_height = max(0, height - confirmations + 1) if confirmations > 0 else 0
+            coinbase = txid in generated_txids
+            required = (6480 if block_height < 979920 else 25920) if coinbase else 0
+            confirmations_left = max(0, required - confirmations) if coinbase else 0
+            amount = Decimal(str(item.get("amount", "0")))
+            normalized_utxos.append({
+                **item, "txid": txid, "vout": int(item.get("vout", 0)),
+                "amount": format(amount, "f"), "value_sats": int(amount * Decimal(100_000_000)),
+                "height": block_height, "blockheight": block_height, "confirmations": confirmations,
+                "coinbase": coinbase, "required_confirmations": required,
+                "confirmations_left": confirmations_left, "immature": bool(coinbase and confirmations_left > 0),
+                "spendable": bool(item.get("spendable", False)), "solvable": bool(item.get("solvable", False)),
+                "safe": bool(item.get("safe", False)), "script_pub_key": item.get("scriptPubKey", ""),
+                "time": tx_time_by_id.get(txid, 0),
+            })
+
+        return {
+            "height": height, "bestblock": best, "prune_height": prune_height,
+            "rescan_start": rescan_start, "wallet_name": wallet_name, "wallet_info": wallet_info,
+            "balances": {
+                "confirmed": str(watch.get("trusted", "0.00000000")),
+                "pending": str(watch.get("untrusted_pending", "0.00000000")),
+                "immature": str(watch.get("immature", "0.00000000")),
+            },
+            "transactions": transactions, "utxos": normalized_utxos,
+            "used_addresses": used_rows, "address_gap_limit": 75,
+            "descriptor_range": [0, 5000], "history_available": True,
+        }
+    except HTTPException:
+        raise
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        logger.exception("Watch-only descriptor wallet scan failed")
+        raise HTTPException(status_code=502, detail=f"Watch-only wallet scan failed: {str(exc)[:180]}") from None
 
 
 @app.post("/knatum-api/node/finalize")
