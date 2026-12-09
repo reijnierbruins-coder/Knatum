@@ -49,6 +49,8 @@ def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
                 branch = 0 if "/0/*)" in params[0] else 1
                 first = used_address if branch == 0 else "bc1qchangeused"
                 return [first] + [f"bc1q{branch}{i:04d}" for i in range(1, 5000)]
+            if params[1] == [1, 1]:
+                return ["bc1qnext"]
             raise AssertionError(f"Unexpected deriveaddresses range: {params[1]}")
         if method == "gettransaction":
             return {"time": 1700000100, "blocktime": 1700000100, "confirmations": 20}
