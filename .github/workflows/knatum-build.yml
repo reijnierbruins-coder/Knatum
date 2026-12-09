@@ -159,6 +159,8 @@ jobs:
           assert "X-Knatum-Bottom-Navigation" not in main_py
           assert "test_root_proxy_does_not_inject_runtime_navigation" in Path("knatum-web/tests/test_security.py").read_text()
           assert "test_datum_proxy_preserves_original_dashboard_markup" in Path("knatum-web/tests/test_security.py").read_text()
+          assert "test_datum_config_save_uses_native_csrf_and_digest_after_umbrel_host_rewrite" in Path("knatum-web/tests/test_security.py").read_text()
+          assert "is_datum_restart_response" not in main_py and "datum_restart_wait_response" not in main_py
           assert "Full spent-transaction history is not always complete" in index_html
           assert "Full spent-transaction history is not included" not in index_html
           assert "watch-only.svg" in index_html and "watch-only.webp" not in index_html
@@ -178,11 +180,11 @@ jobs:
         env:
           PYTHONPATH: knatum-web
         run: pytest -q knatum-web/tests
-      - name: Verify DATUM configuration restart recovery regression
+      - name: Verify DATUM native configuration save and restart flow
         env:
           PYTHONPATH: knatum-web
         run: |
-          pytest -q knatum-web/tests/test_security.py -k 'datum_config_restart or datum_config_validation_errors or datum_restart_detection'
+          pytest -q knatum-web/tests/test_security.py -k 'datum_config_save or datum_native_restart_page or datum_config_validation_errors'
       - name: Build browser wallet bundle
         working-directory: knatum-web
         run: |
