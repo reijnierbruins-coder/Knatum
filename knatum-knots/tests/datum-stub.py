@@ -14,6 +14,7 @@ PASSWORD = "datum-ci-password"
 CSRF_TOKEN = "knatum-ci-native-csrf-token"
 SAVED_ADDRESS = ""
 SAVED_POOL_HOST = ""
+SAVED_POOL_PORT = "28915"
 
 
 def digest(value: str) -> str:
@@ -82,6 +83,8 @@ class Handler(BaseHTTPRequestHandler):
 <input maxlength='100' name='mining_pool_address' id='mining_pool_address' value='{SAVED_ADDRESS}'></div>
 <div class='flex-row'><label for='datum_pool_host' class='label'>Pool Host:</label>
 <input maxlength='1023' name='datum_pool_host' id='datum_pool_host' value='{SAVED_POOL_HOST}'></div>
+<div class='flex-row'><label for='datum_pool_port' class='label'>Pool Port:</label>
+<input maxlength='5' name='datum_pool_port' id='datum_pool_port' value='{SAVED_POOL_PORT}'></div>
 <div class='flex-row'><input type='checkbox' id='stratum_vardiff_below_pool_min'>
 <label for='stratum_vardiff_below_pool_min' class='label' style='flex:1'>Serve miners below the pool's minimum difficulty (work stays committed at the minimum; recommended for rented rigs)</label></div>
 <button>Save</button></div></div></div></form></body></html>""".encode()
@@ -120,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:
-        global SAVED_ADDRESS, SAVED_POOL_HOST
+        global SAVED_ADDRESS, SAVED_POOL_HOST, SAVED_POOL_PORT
         path = urlsplit(self.path).path
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
@@ -134,8 +137,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/config":
                 SAVED_ADDRESS = fields.get("mining_pool_address", [SAVED_ADDRESS])[0]
                 requested_pool_host = fields.get("datum_pool_host", [SAVED_POOL_HOST])[0]
-                needs_restart = requested_pool_host != SAVED_POOL_HOST
+                requested_pool_port = fields.get("datum_pool_port", [SAVED_POOL_PORT])[0]
+                needs_restart = requested_pool_host != SAVED_POOL_HOST or requested_pool_port != SAVED_POOL_PORT
                 SAVED_POOL_HOST = requested_pool_host
+                SAVED_POOL_PORT = requested_pool_port
                 if not needs_restart:
                     self.send_body(302, "text/html; charset=utf-8", b"", {"Location": "/config"})
                     return
