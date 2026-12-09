@@ -164,6 +164,18 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
     return pattern.sub(lambda match: match.group("lead") + prefix + "/" + match.group("path"), content)
 
 
+def rewrite_datum_config_label(content: str) -> str:
+    """Put the rented-rig explanation on its own line in DATUM's config form."""
+    original = (
+        "Serve miners below the pool's minimum difficulty "
+        "(work stays committed at the minimum; recommended for rented rigs)"
+    )
+    replacement = (
+        "Serve miners below the pool's minimum difficulty"
+        "<br>(work stays committed at the minimum; recommended for rented rigs)"
+    )
+    return content.replace(original, replacement)
+
 
 async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path: str = "") -> Response:
     target = upstream_base + ("/" + path if path else "/")
@@ -199,6 +211,8 @@ async def reverse_proxy(request: Request, upstream_base: str, prefix: str, path:
                 decoded = decoded.replace("url(" + root, "url(" + prefix + root)
         if prefix == "/datum" and should_rewrite_text and decoded:
             decoded = rewrite_datum_root_paths(decoded, prefix)
+            if request.url.path == "/config" and "text/html" in content_type:
+                decoded = rewrite_datum_config_label(decoded)
         if decoded and (should_rewrite_text or is_html):
             content = decoded.encode("utf-8")
     except UnicodeDecodeError:
