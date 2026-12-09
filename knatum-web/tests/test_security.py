@@ -5,10 +5,15 @@ from starlette.requests import Request
 from app.main import same_origin
 
 
-def _request(origin: str, host: str = "umbrel.local", fetch_site: str | None = None) -> Request:
+def _request(origin: str, host: str = "umbrel.local", fetch_site: str | None = None,
+             forwarded_host: str | None = None, forwarded_proto: str | None = None) -> Request:
     headers = [(b"origin", origin.encode()), (b"host", host.encode())]
     if fetch_site:
         headers.append((b"sec-fetch-site", fetch_site.encode()))
+    if forwarded_host:
+        headers.append((b"x-forwarded-host", forwarded_host.encode()))
+    if forwarded_proto:
+        headers.append((b"x-forwarded-proto", forwarded_proto.encode()))
     return Request({
         "type": "http",
         "method": "POST",
@@ -145,7 +150,10 @@ def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     with TestClient(main.app) as client:
         response = client.get("/")
         assert response.status_code == 200
-        assert response.text == upstream_html
+        # Preserve the upstream dashboard markup while replacing only its favicon.
+        assert "Original Knots dashboard" in response.text
+        assert "<title>Knots</title>" in response.text
+        assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in response.text
         assert "bottom-nav.js" not in response.text
         assert "x-knatum-bottom-navigation" not in response.headers
         for logo in ("datum.jpg", "watch-only.webp", "watch-only.svg", "offline-signer.webp"):
@@ -687,9 +695,143 @@ def test_knatum_browser_favicon_uses_existing_knots_pictogram():
 
     static = Path(__file__).resolve().parents[1] / "app" / "static"
     html = (static / "index.html").read_text()
-    assert '<link rel="icon" type="image/jpeg" href="/favicon.ico?v=0.1.28">' in html
+    assert 'href="/knatum-assets/logos/knots-favicon.svg?v=0.1.29"' in html
     with TestClient(app) as client:
         response = client.get("/favicon.ico")
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("image/jpeg")
-    assert response.content == (static / "logos" / "knots.jpg").read_bytes()
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.content == (static / "logos" / "knots-favicon.svg").read_bytes()
+
+
+def test_same_site_origin_matches_umbrel_forwarded_public_host():
+    same_origin(_request(
+        "http://192.168.1.208:8080",
+        host="10.21.21.72:8080",
+        fetch_site="same-site",
+        forwarded_host="192.168.1.208:8080",
+        forwarded_proto="http",
+    ))
+
+
+def test_same_site_request_with_wrong_forwarded_host_is_rejected():
+    with pytest.raises(HTTPException) as exc:
+        same_origin(_request(
+            "http://attacker.example",
+            host="10.21.21.72:8080",
+            fetch_site="same-site",
+            forwarded_host="192.168.1.208:8080",
+            forwarded_proto="http",
+        ))
+    assert exc.value.status_code == 403
+
+
+def test_cross_site_is_rejected_even_when_forwarded_host_matches():
+    with pytest.raises(HTTPException) as exc:
+        same_origin(_request(
+            "http://192.168.1.208:8080",
+            host="10.21.21.72:8080",
+            fetch_site="cross-site",
+            forwarded_host="192.168.1.208:8080",
+            forwarded_proto="http",
+        ))
+    assert exc.value.status_code == 403
+
+
+def test_knatum_favicon_overrides_upstream_knots_dashboard_icon():
+    from app.main import inject_knatum_favicon
+
+    upstream = (
+        '<!doctype html><html><head><link rel="icon" href="/old-knots-icon.png">'
+        '<title>Knots</title></head><body></body></html>'
+    )
+    rewritten = inject_knatum_favicon(upstream)
+    assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in rewritten
+    assert "/old-knots-icon.png" not in rewritten
+    assert rewritten.count('rel="icon"') == 1
+
+
+def test_favicon_endpoint_serves_svg_pictogram():
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    asset = Path(__file__).resolve().parents[1] / "app" / "static" / "logos" / "knots-favicon.svg"
+    with TestClient(app) as client:
+        response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.content == asset.read_bytes()
+
+
+def test_knatum_home_rewrites_upstream_knots_favicon(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    upstream_html = (
+        '<!doctype html><html><head><link rel="icon" href="/old-favicon.png">'
+        '<title>Knots dashboard</title></head><body>Knots</body></html>'
+    )
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                content=upstream_html,
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.get("/")
+    assert response.status_code == 200
+    assert "/knatum-assets/logos/knots-favicon.svg?v=0.1.29" in response.text
+    assert "/old-favicon.png" not in response.text
+
+
+def test_datum_config_proxy_route_accepts_forwarded_public_origin(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import main
+
+    forwarded = {}
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return False
+        async def request(self, method, url, **kwargs):
+            forwarded["method"] = method
+            forwarded["url"] = url
+            forwarded["content"] = kwargs.get("content")
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                content="<main>DATUM CONFIG POST REACHED UPSTREAM</main>",
+                request=httpx.Request(method, url),
+            )
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeAsyncClient)
+    with TestClient(main.app) as client:
+        response = client.post(
+            "/datum/config",
+            headers={
+                "Host": "10.21.21.72:8080",
+                "Origin": "http://192.168.1.208:8080",
+                "X-Forwarded-Host": "192.168.1.208:8080",
+                "X-Forwarded-Proto": "http",
+                "Sec-Fetch-Site": "same-site",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": 'Digest username="admin", uri="/datum/config"',
+            },
+            content="mining_pool_address=bc1qtestpayoutaddress",
+        )
+    assert response.status_code == 200
+    assert "DATUM CONFIG POST REACHED UPSTREAM" in response.text
+    assert forwarded["method"] == "POST"
+    assert forwarded["url"] == main.DATUM_DASHBOARD_URL + "/config"
+    assert forwarded["content"] == b"mining_pool_address=bc1qtestpayoutaddress"
