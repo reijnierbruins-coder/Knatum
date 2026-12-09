@@ -119,7 +119,7 @@ jobs:
           assert "39AF5EEFA4FC1D986022FDFB13663669" not in preinstall + prestart + torrc
           index_html = Path("knatum-web/app/static/index.html").read_text()
           main_py = Path("knatum-web/app/main.py").read_text()
-          assert 'href="#watch"' in index_html and 'href="#signer"' in index_html
+          assert 'href="/wallet#watch"' in index_html and 'href="/wallet#signer"' in index_html
           assert "Electrum" not in index_html and "electrum" not in index_html
           app_js = Path("knatum-web/app/static/app.js").read_text()
           assert "/knatum-api/wallet/scan" in app_js and "/api/electrum/" not in app_js
@@ -137,9 +137,10 @@ jobs:
           assert '| if .api.admin_password == "umbrel" then .api.admin_password=$admin else . end' in prestart
           assert 'if .api.admin_password == "umbrel"' in prestart
           assert "/api/electrum/" not in main_py and "ElectrumScan" not in main_py
-          assert '<iframe title="Knettermans Datum" src="/datum/open"' in index_html and 'href="#datum"' in index_html and 'dashboard-panel-toolbar' not in index_html
+          assert '<iframe title="Knettermans Datum" src="/datum/open"' in index_html and 'href="/wallet#datum"' in index_html and 'dashboard-panel-toolbar' not in index_html
           assert "DATUM_API_URL" in main_py and "/knatum-api/datum/status" in main_py
-          assert 'activateTab("watch")' in app_js
+          assert 'activateFromLocation' in app_js and 'window.addEventListener("hashchange",activateFromLocation)' in app_js
+          assert 'history.pushState' not in app_js
           assert 'id="overview"' not in index_html and 'data-tab="overview"' not in index_html
           assert "add_knatum_return_link" not in main_py and "rewrite_datum_root_paths" in main_py
           assert 'async def datum_open' in main_py and '@app.api_route("/config"' in main_py

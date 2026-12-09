@@ -36,10 +36,12 @@ def test_wallet_and_signer_navigation_has_native_fallbacks():
     assert 'href="/wallet#watch"' in html
     assert 'href="/wallet#signer"' in html
     assert 'href="/"' in html
-    assert 'href="#datum"' in html
+    assert 'href="/wallet#datum"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
     app_js = (static / "app.js").read_text()
-    assert 'activateTab("watch")' in app_js
+    assert 'activateFromLocation' in app_js
+    assert 'window.addEventListener("hashchange",activateFromLocation)' in app_js
+    assert "history.pushState" not in app_js
     assert "/knatum-api/wallet/scan" in app_js
 
 
@@ -64,7 +66,7 @@ def test_security_copy_watch_only_icon_and_scroll_to_top_behavior():
     assert 'window.addEventListener("pageshow",scrollWorkspaceToTop)' in script
     assert 'datumFrame.addEventListener("load",resetDatumFrame)' in script
     assert 'datumFrame.contentDocument?.readyState==="complete"' in script
-    assert 'window.addEventListener("popstate",activateFromHash)' in script
+    assert 'window.addEventListener("popstate",activateFromLocation)' in script
 
 def test_root_proxy_does_not_inject_runtime_navigation(monkeypatch):
     import httpx
@@ -115,8 +117,8 @@ def test_wallet_workspace_has_no_overview_page_or_link():
     html = (static / "index.html").read_text()
     assert 'id="overview"' not in html
     assert 'data-tab="overview"' not in html
-    assert 'href="#watch"' in html
-    assert 'href="#signer"' in html
+    assert 'href="/wallet#watch"' in html
+    assert 'href="/wallet#signer"' in html
 
 
 def test_datum_proxy_preserves_original_dashboard_markup(monkeypatch):
@@ -399,7 +401,7 @@ def test_datum_is_embedded_in_knatum_shell_without_duplicate_toolbar():
     html = (static / "index.html").read_text()
     assert 'id="datum" class="panel dashboard-panel"' in html
     assert '<iframe title="Knettermans Datum" src="/datum/open"' in html
-    assert 'href="#datum" data-tab="datum"' in html
+    assert 'href="/wallet#datum" data-tab="datum"' in html
     assert "dashboard-panel-toolbar" not in html
     assert html.count('class="topbar"') == 1
     # Knots, three wallet shortcuts and Datum remain together in the single header.
