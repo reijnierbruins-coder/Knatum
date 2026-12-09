@@ -24,4 +24,25 @@ mkdir -p "${APP_DIR}"
   [[ -s "${APP_DIR}/.knatum.env" ]]
   [[ "$(stat -c %a "${APP_DIR}/.knatum.env")" == "600" ]]
 )
-echo "Knatum standalone exports tests passed."
+
+# The advertised Stratum host is discovered from the host's default route.
+MOCK_BIN="${TEST_ROOT}/mock-bin"
+mkdir -p "${MOCK_BIN}"
+cat > "${MOCK_BIN}/ip" <<'MOCK_IP'
+#!/usr/bin/env bash
+if [[ "$*" == "-4 route show default" ]]; then
+  echo "default via 192.168.50.1 dev eth0 proto dhcp src 192.168.50.23 metric 100"
+elif [[ "$*" == "-4 route get 1.1.1.1" ]]; then
+  echo "1.1.1.1 via 192.168.50.1 dev eth0 src 192.168.50.23"
+fi
+MOCK_IP
+chmod +x "${MOCK_BIN}/ip"
+DETECTED_IP="$(PATH="${MOCK_BIN}:${PATH}" bash "${REPO_ROOT}/knettermans-knatum/scripts/detect-lan-ip.sh")"
+[[ "${DETECTED_IP}" == "192.168.50.23" ]]
+
+# Confirm the fixed public port maps to DATUM's actual internal Stratum port.
+grep -Fq '"${APP_KNATUM_DATUM_STRATUM_HOST_PORT}:23338"' "${REPO_ROOT}/knettermans-knatum/docker-compose.yml"
+FORBIDDEN_IP="192.168.1.$((208))"
+! grep -R -Fq "${FORBIDDEN_IP}" "${REPO_ROOT}/knettermans-knatum"
+
+echo "Knatum standalone exports and dynamic Stratum endpoint tests passed."
