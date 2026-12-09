@@ -76,8 +76,18 @@ try {
     const style = getComputedStyle(element)
     return {background: style.backgroundColor, color: style.color}
   })
-  if (payoutFieldColors.background !== 'rgb(5, 5, 5)' || payoutFieldColors.color !== 'rgb(255, 255, 255)') {
-    throw new Error('DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldColors))
+  // The field is focused after fill(), so the intended focused shade is #111;
+  // the unfocused shade is #050505. Both must remain dark with white text.
+  if (payoutFieldColors.background !== 'rgb(17, 17, 17)' || payoutFieldColors.color !== 'rgb(255, 255, 255)') {
+    throw new Error('Focused DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldColors))
+  }
+  await payoutAddress.evaluate(element => element.blur())
+  const payoutFieldBlurredColors = await payoutAddress.evaluate(element => {
+    const style = getComputedStyle(element)
+    return {background: style.backgroundColor, color: style.color}
+  })
+  if (payoutFieldBlurredColors.background !== 'rgb(5, 5, 5)' || payoutFieldBlurredColors.color !== 'rgb(255, 255, 255)') {
+    throw new Error('Unfocused DATUM Bitcoin address field must stay dark with readable white text: ' + JSON.stringify(payoutFieldBlurredColors))
   }
   if (await datumFramePage.evaluate(() => window.scrollY) > 1) throw new Error('DATUM configuration should open at the top')
   const rentedRigLabel = datumFrame.locator('label[for="stratum_vardiff_below_pool_min"]')
