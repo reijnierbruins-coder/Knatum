@@ -265,22 +265,21 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
 
 
 def rewrite_datum_miner_endpoint_label(content: str) -> str:
-    """Normalize DATUM's miner endpoint heading to Knatum's requested wording."""
+    """Leave DATUM's first Stratum-info table cell blank and show the published host port."""
     content = re.sub(
-        r"Point\s+Your\s+Miner\s+At\s*:",
-        "Point your miner at:",
+        r"Point\\s+Your\\s+Miner\\s+At\\s*:",
+        "",
         content,
         flags=re.IGNORECASE,
     )
-    # The miner connects to Umbrel's published host port, not DATUM's
-    # container-internal port. Normalize the displayed Stratum URL to 24338.
+    # DATUM listens on 23338 internally; Umbrel publishes that listener on
+    # host port 24338. Keep the displayed endpoint aligned with docker-compose.
     return re.sub(
-        r"(stratum\+tcp://[A-Za-z0-9.-]+):\d+\b",
-        r"\1:24338",
+        r"(stratum\\+tcp://[A-Za-z0-9.-]+):\\d+\\b",
+        r"\\1:24338",
         content,
         flags=re.IGNORECASE,
     )
-
 
 def rewrite_datum_config_label(content: str) -> str:
     """Put the rented-rig explanation on its own line in DATUM's config form."""
