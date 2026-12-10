@@ -59,8 +59,8 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.33 fixes the DATUM Stratum Server Info table: the first cell is
-  blank and the miner endpoint displays the published address and port 24338.
+  Version 0.1.33 changes only the DATUM Stratum Server Info endpoint port
+  from 23338 to 24338. The existing label and all other table text are kept.
 
 backupIgnore:
   - data/knots/blocks
