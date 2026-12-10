@@ -26,6 +26,6 @@ See [service and data-safety details](knettermans-knatum/README.md#service-layou
 
 A validation and multi-architecture web-image workflow is in [.github/workflows/knatum-build.yml](.github/workflows/knatum-build.yml). Pull requests from this repository build and smoke-test the candidate image; pushes to main publish the version in the app manifest.
 
-The repository is public. After this change is merged to main, add https://github.com/reijnierbruins-coder/Knatum as a community app store in Umbrel. The GHCR images must also be publicly readable by the Umbrel host.
+The development/source repository is https://github.com/reijnierbruins-coder/Knatum. The intended canonical Knettermans Umbrel app-store location for the complete public store is https://github.com/knettermangh/umbrel. When this repository is later copied or mirrored to that account, use `github.com/knettermangh/umbrel` as the community app-store URL in Umbrel. Until that copy/mirror is made, the store contents in this repository remain available from the reijnierbruins-coder/Knatum repository. The GHCR images must also be publicly readable by the Umbrel host.
 
 See [the current build status](knatum/BUILD-STATUS.md) for what has and has not been tested. A passing CI build does not replace regtest transaction testing or a live-node validation.
