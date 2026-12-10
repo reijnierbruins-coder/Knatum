@@ -55,23 +55,31 @@
       <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/watch-only.svg" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to Knatum’s own Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
       <article class="card">
         <div class="form-grid">
-          <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"><button id="scan-xpub-qr" type="button" class="secondary">Scan xpub QR</button><button id="show-xpub-qr" type="button" class="secondary">Show xpub QR</button></label>
-          <label>Master fingerprint<input id="fingerprint" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 hex characters"><button id="scan-fingerprint-qr" type="button" class="secondary">Scan fingerprint QR</button><button id="show-fingerprint-qr" type="button" class="secondary">Show fingerprint QR</button></label>
+          <label>Saved watch-only wallets<select id="wallet-profile-select"><option value="">Select a saved wallet…</option></select></label>
+          <label>Wallet label<input id="wallet-profile-name" autocomplete="off" placeholder="My XBT wallet"></label>
         </div>
-        <div class="inline-actions"><button id="scan-wallet" class="primary">Scan wallet</button><button id="scan-combined-qr" class="secondary">Scan combined wallet QR</button><button id="show-public-wallet-qr" class="secondary">Show combined wallet QR</button><button id="clear-wallet" class="secondary">Clear wallet</button></div>
-        <p id="scan-status" class="muted">Uses Knots RPC to scan the current UTXO set for receive and change addresses (indexes 0–999).</p>
+        <div class="inline-actions"><button id="save-wallet-profile" type="button" class="secondary">Save wallet profile</button><button id="delete-wallet-profile" type="button" class="secondary">Delete selected profile</button></div>
+        <div class="form-grid">
+          <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"><button id="scan-xpub-qr" type="button" class="secondary">Scan xpub QR</button><button id="show-xpub-qr" type="button" class="secondary">Show xpub QR</button></label>
+          <label>Master fingerprint<input id="fingerprint" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 hex characters"><button id="scan-fingerprint-qr" type="button" class="secondary">Scan fingerprint QR</button><button id="show-fingerprint-qr" type="button" class="secondary">Show fingerprint QR</button><input id="reference-psbt-file" type="file" accept=".psbt,.txt,.b64" aria-label="Detect fingerprint from reference PSBT"></label>
+        </div>
+        <p class="muted">You can detect the master fingerprint from a reference PSBT created by the same wallet. The xpub and fingerprint are public wallet metadata only.</p>
+        <div class="inline-actions"><button id="scan-wallet" class="primary">Scan wallet</button><button id="refresh-wallet" class="secondary">Refresh wallet</button><button id="scan-combined-qr" class="secondary">Scan combined wallet QR</button><button id="show-public-wallet-qr" class="secondary">Show combined wallet QR</button><button id="clear-wallet" class="secondary">Clear wallet</button></div>
+        <p id="scan-status" class="muted">Uses Knots descriptor wallets to scan receive and change history with the Android 75-address gap limit.</p>
       </article>
       <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>History transactions</small><strong id="history-count">0</strong></div></div>
-      <article class="card"><h3>Receiving addresses</h3><div id="addresses" class="result-list empty">Scan an account to display its used addresses and next receive address.</div></article>
-      <article class="card"><h3>Transaction history</h3><div id="history" class="result-list empty">No wallet scan yet.</div></article>
-      <article class="card"><h3>Unspent outputs</h3><p class="muted">Select the outputs to spend. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card"><div class="card-head"><h3>Receiving addresses</h3><button id="generate-receive-address" type="button" class="secondary" disabled>Generate next receive address</button></div><div id="addresses" class="result-list empty">Scan an account to display used, generated and next receive addresses.</div><div class="form-grid"><label>Android app's next receive index<input id="android-next-receive-index" type="number" min="0" max="4999" step="1" value="0"></label><div class="inline-actions"><button id="restore-android-receive-index" type="button" class="secondary" disabled>Restore Android receive index</button></div></div><p class="muted">Use the next receive index shown in the Android wallet. Previously generated but unused addresses cannot be discovered from blockchain history alone.</p></article>
+      <article class="card"><div class="card-head"><h3>Transaction history</h3><span class="pill">Latest wallet activity</span></div><div id="history" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card"><div class="card-head"><h3>Unspent outputs</h3><button id="unlock-wallet-utxos" type="button" class="secondary" disabled>Unlock reserved outputs</button></div><p class="muted">Select safe, spendable, confirmed and mature outputs to use coin control. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
       <article class="card">
         <h3>Create unsigned transaction</h3>
         <div class="form-grid">
+          <label>Saved recipients<select id="saved-recipient"><option value="">Choose a saved recipient…</option></select></label>
           <label>Recipient address<input id="recipient" autocomplete="off" spellcheck="false" placeholder="bc1…"><button id="scan-recipient-qr" type="button" class="secondary">Scan recipient QR</button></label>
           <label>Amount (XBT)<input id="amount" inputmode="decimal" placeholder="0.00100000"></label>
           <label>Fee rate (sat/vB)<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
         </div>
+        <div class="inline-actions"><button id="save-recipient" type="button" class="secondary">Save recipient</button></div>
         <button id="create-psbt" class="primary" disabled>Create unsigned PSBT</button>
         <pre id="unsigned-preview" class="result">The transaction preview will appear here.</pre>
         <textarea id="unsigned-psbt" rows="4" spellcheck="false" placeholder="Unsigned PSBT will appear here." readonly></textarea>

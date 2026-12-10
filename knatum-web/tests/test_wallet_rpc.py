@@ -6,8 +6,12 @@ from app import main
 def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
     calls = []
     xpub = "xpub" + "1" * 107
-    used_address = "bc1qused"
-    txid = "a" * 64
+    txids = ["a" * 64, "b" * 64]
+    used_by_path = {
+        (0, 0): "bc1qrecv0000",
+        (0, 3): "bc1qrecv0003",
+        (1, 2): "bc1qchange002",
+    }
 
     def fake_rpc(method, params=None, timeout=None, wallet=None):
         calls.append((method, params, timeout, wallet))
@@ -35,25 +39,35 @@ def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
         if method == "getbalances":
             return {"watchonly": {"trusted": "0.00100000", "untrusted_pending": "0.00020000", "immature": "0"}}
         if method == "listtransactions":
-            return [{"txid": txid, "category": "receive", "amount": 0.001, "address": used_address, "confirmations": 20}]
+            return [
+                {"txid": txids[0], "category": "receive", "amount": 0.001, "address": used_by_path[(0, 0)],
+                 "confirmations": 20, "time": 1700000100, "blocktime": 1700000100},
+                {"txid": txids[1], "category": "receive", "amount": 0.002, "address": used_by_path[(0, 3)],
+                 "confirmations": 10, "time": 1700000200, "blocktime": 1700000200},
+            ]
         if method == "listunspent":
-            return [{"txid": txid, "vout": 0, "amount": 0.001, "height": 999990, "confirmations": 11,
-                     "generated": False, "spendable": True, "safe": True, "address": used_address,
+            return [{"txid": txids[1], "vout": 1, "amount": 0.002, "height": 999990, "confirmations": 11,
+                     "generated": False, "spendable": True, "safe": True, "address": used_by_path[(0, 3)],
                      "scriptPubKey": "0014" + "00" * 20}]
         if method == "listreceivedbyaddress":
-            return [{"address": used_address, "amount": 0.001, "confirmations": 20}]
+            return [
+                {"address": used_by_path[(0, 0)], "amount": 0.001, "confirmations": 20},
+                {"address": used_by_path[(0, 3)], "amount": 0.002, "confirmations": 10},
+            ]
         if method == "listsinceblock":
-            return {"transactions": [{"txid": txid, "address": used_address}]}
+            return {"transactions": [{"txid": txids[0], "address": used_by_path[(0, 0)]},
+                                     {"txid": txids[1], "address": used_by_path[(0, 3)]},
+                                     {"txid": "c" * 64, "address": used_by_path[(1, 2)]}]}
         if method == "deriveaddresses":
-            if params[1] == [0, 4999]:
-                branch = 0 if "/0/*)" in params[0] else 1
-                first = used_address if branch == 0 else "bc1qchangeused"
-                return [first] + [f"bc1q{branch}{i:04d}" for i in range(1, 5000)]
-            if params[1] == [1, 1]:
+            descriptor, address_range = params
+            if address_range[0] == address_range[1] and "/*" not in descriptor:
                 return ["bc1qnext"]
-            raise AssertionError(f"Unexpected deriveaddresses range: {params[1]}")
+            branch = 0 if "/0/*)" in descriptor else 1
+            first, last = address_range
+            return [used_by_path.get((branch, index), f"bc1q{branch}{index:04d}")
+                    for index in range(first, last + 1)]
         if method == "gettransaction":
-            return {"time": 1700000100, "blocktime": 1700000100, "confirmations": 20}
+            raise AssertionError("History transaction timestamps should not require per-transaction RPC calls")
         raise AssertionError(f"Unexpected RPC method: {method}")
 
     monkeypatch.setattr(main, "rpc", fake_rpc)
@@ -67,21 +81,116 @@ def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
     data = response.json()
     assert data["balances"] == {"confirmed": "0.00100000", "pending": "0.00020000", "immature": "0"}
     assert data["history_available"] is True
-    assert data["history_count"] == 1
-    assert data["used_addresses"] == [{"address": used_address, "branch": 0, "index": 0}]
-    assert data["next_receive_index"] == 1
-    assert data["next_change_index"] == 0
-    assert data["unspents"][0]["value_sats"] == 100000
+    assert data["history_count"] == 2
+    assert data["used_addresses"] == [
+        {"address": used_by_path[(0, 0)], "branch": 0, "index": 0},
+        {"address": used_by_path[(0, 3)], "branch": 0, "index": 3},
+        {"address": used_by_path[(1, 2)], "branch": 1, "index": 2},
+    ]
+    assert data["next_receive_index"] == 4
+    assert data["next_change_index"] == 3
+    assert data["unspents"][0]["value_sats"] == 200000
     assert data["unspents"][0]["spendable"] is True
     assert "scantxoutset" not in [call[0] for call in calls]
     assert "importdescriptors" in [call[0] for call in calls]
-    assert "rescanblockchain" not in [call[0] for call in calls]  # importdescriptors already scanned
-    assert "listtransactions" in [call[0] for call in calls]
-    assert "listsinceblock" in [call[0] for call in calls]
+    assert "rescanblockchain" not in [call[0] for call in calls]
+    assert "gettransaction" not in [call[0] for call in calls]
+    assert len([call for call in calls if call[0] == "deriveaddresses"]) == 5
     assert all(call[3] == data["wallet_name"] for call in calls if call[0] in {
         "listdescriptors", "importdescriptors", "getwalletinfo", "getbalances",
-        "listtransactions", "listunspent", "listreceivedbyaddress", "listsinceblock", "gettransaction"
+        "listtransactions", "listunspent", "listreceivedbyaddress", "listsinceblock"
     })
+
+
+def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
+    import hashlib
+
+    xpub = "xpub" + "1" * 107
+    wallet_name = "knettermans_watchonly_deadbeef_" + hashlib.sha256(xpub.encode()).hexdigest()[:8]
+    descriptors = {
+        f"wpkh([deadbeef/84h/0h/0h]{xpub}/0/*)#12345678",
+        f"wpkh([deadbeef/84h/0h/0h]{xpub}/1/*)#12345678",
+    }
+    calls = []
+    wallet_info_count = 0
+
+    def fake_rpc(method, params=None, timeout=None, wallet=None):
+        nonlocal wallet_info_count
+        calls.append((method, params, wallet))
+        if method == "getblockchaininfo":
+            return {"chain": "main", "blocks": 1000000, "bestblockhash": "b" * 64, "pruneheight": 999000}
+        if method == "getblockheader":
+            return {"header_version": 2, "time": 1700000000}
+        if method == "listwallets":
+            return [wallet_name]
+        if method == "getblockhash":
+            return "c" * 64
+        if method == "getdescriptorinfo":
+            return {"descriptor": params[0] + "#12345678"}
+        if method == "listdescriptors":
+            return {"descriptors": [{"desc": item} for item in descriptors]}
+        if method == "getwalletinfo":
+            wallet_info_count += 1
+            height = 999990 if wallet_info_count == 1 else 1000000
+            return {"private_keys_enabled": False, "descriptors": True,
+                    "lastprocessedblock": {"height": height}}
+        if method == "rescanblockchain":
+            return {"start_height": params[0], "stop_height": params[1]}
+        if method == "getbalances":
+            return {"watchonly": {"trusted": "0", "untrusted_pending": "0", "immature": "0"}}
+        if method in {"listtransactions", "listunspent", "listreceivedbyaddress"}:
+            return []
+        if method == "listsinceblock":
+            return {"transactions": []}
+        if method == "deriveaddresses":
+            descriptor, address_range = params
+            if address_range[0] == address_range[1] and "/*" not in descriptor:
+                return ["bc1qnext"]
+            first, last = address_range
+            return [f"bc1q{0 if '/0/*)' in descriptor else 1}{index:04d}" for index in range(first, last + 1)]
+        raise AssertionError(f"Unexpected RPC method: {method}")
+
+    monkeypatch.setattr(main, "rpc", fake_rpc)
+    client = TestClient(main.app)
+    response = client.post(
+        "/knatum-api/wallet/scan",
+        json={"account_xpub": xpub, "fingerprint": "deadbeef"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 200, response.text
+    rescan = next(call for call in calls if call[0] == "rescanblockchain")
+    assert rescan[1] == [999991, 1000000]
+    assert response.json()["incremental_rescan_start"] == 999991
+
+
+def test_wallet_unlock_releases_all_reserved_outputs(monkeypatch):
+    import hashlib
+
+    xpub = "xpub" + "1" * 107
+    wallet_name = "knettermans_watchonly_deadbeef_" + hashlib.sha256(xpub.encode()).hexdigest()[:8]
+    calls = []
+
+    def fake_rpc(method, params=None, timeout=None, wallet=None):
+        calls.append((method, params, wallet))
+        if method == "listwallets":
+            return [wallet_name]
+        if method == "lockunspent":
+            assert params == [True]
+            assert wallet == wallet_name
+            return True
+        raise AssertionError(f"Unexpected RPC method: {method}")
+
+    monkeypatch.setattr(main, "rpc", fake_rpc)
+    client = TestClient(main.app)
+    response = client.post(
+        "/knatum-api/wallet/unlock",
+        json={"account_xpub": xpub, "fingerprint": "deadbeef"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"wallet_name": wallet_name, "unlocked": True}
+    assert [call[0] for call in calls] == ["listwallets", "lockunspent"]
+
 
 def test_wallet_scan_rejects_private_or_non_mainnet_keys(monkeypatch):
     client = TestClient(main.app)
