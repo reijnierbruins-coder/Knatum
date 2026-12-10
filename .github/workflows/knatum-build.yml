@@ -73,6 +73,12 @@ jobs:
           assert compose_path.is_file(), "Compose file missing from root app directory"
           manifest = yaml.safe_load(manifest_path.read_text())
           compose = yaml.safe_load(compose_path.read_text())
+          knots_manifest = yaml.safe_load(Path("knettermans-knots/umbrel-app.yml").read_text())
+          datum_manifest = yaml.safe_load(Path("knettermans-datum/umbrel-app.yml").read_text())
+          assert manifest["icon"] == knots_manifest["icon"], "Knatum and Knettermans Knots must share the same Store pictogram"
+          assert manifest["gallery"][0] == knots_manifest["icon"], "Knatum gallery must use the shared Knots pictogram"
+          assert knots_manifest["icon"].endswith("/umbrel-main/Knots%20Pictogram%20.jpg")
+          assert datum_manifest["icon"].endswith("/umbrel-main/Datum%20Pictogram.jpg")
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
           assert isinstance(manifest["version"], str) and manifest["version"], "Manifest version must be set"
