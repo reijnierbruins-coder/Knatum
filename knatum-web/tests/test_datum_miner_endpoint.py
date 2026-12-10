@@ -1,22 +1,22 @@
 from app.main import rewrite_datum_miner_endpoint_label
 
 
-def test_datum_miner_endpoint_heading_uses_requested_wording():
-    source = '<div>Point Your Miner At: stratum+tcp://192.168.50.23:23338</div>'
+def test_datum_miner_server_info_has_blank_first_cell_and_correct_host_port():
+    source = '<tr><td>Point Your Miner At:</td><td>stratum+tcp://192.168.1.208:23338</td></tr>'
     assert rewrite_datum_miner_endpoint_label(source) == (
-        '<div>Point your miner at: stratum+tcp://192.168.50.23:24338</div>'
+        '<tr><td></td><td>stratum+tcp://192.168.1.208:24338</td></tr>'
     )
 
 
-def test_datum_miner_endpoint_heading_is_case_insensitive():
-    source = '<div>POINT YOUR MINER AT: stratum+tcp://10.0.0.8:23338</div>'
+def test_datum_miner_server_info_removes_label_case_insensitively():
+    source = '<tr><td>POINT YOUR MINER AT:</td><td>stratum+tcp://10.0.0.8:12345</td></tr>'
     assert rewrite_datum_miner_endpoint_label(source) == (
-        '<div>Point your miner at: stratum+tcp://10.0.0.8:24338</div>'
+        '<tr><td></td><td>stratum+tcp://10.0.0.8:24338</td></tr>'
     )
 
 
-def test_datum_miner_endpoint_always_displays_published_port():
-    source = '<p>Point your miner at: stratum+tcp://miner.example:12345</p>'
+def test_datum_miner_server_info_always_uses_published_host_port():
+    source = '<p>stratum+tcp://miner.example:23338</p>'
     assert rewrite_datum_miner_endpoint_label(source) == (
-        '<p>Point your miner at: stratum+tcp://miner.example:24338</p>'
+        '<p>stratum+tcp://miner.example:24338</p>'
     )
