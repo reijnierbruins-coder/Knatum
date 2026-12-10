@@ -60,7 +60,9 @@ def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
                                      {"txid": "c" * 64, "address": used_by_path[(1, 2)]}]}
         if method == "deriveaddresses":
             descriptor, address_range = params
-            if address_range[0] == address_range[1] and "/*" not in descriptor:
+            assert "#" in descriptor, "deriveaddresses must receive a checksummed descriptor"
+            assert "/*" in descriptor, "deriveaddresses must receive a ranged descriptor"
+            if address_range[0] == address_range[1]:
                 return ["bc1qnext"]
             branch = 0 if "/0/*)" in descriptor else 1
             first, last = address_range
@@ -144,7 +146,9 @@ def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
             return {"transactions": []}
         if method == "deriveaddresses":
             descriptor, address_range = params
-            if address_range[0] == address_range[1] and "/*" not in descriptor:
+            assert "#" in descriptor, "deriveaddresses must receive a checksummed descriptor"
+            assert "/*" in descriptor, "deriveaddresses must receive a ranged descriptor"
+            if address_range[0] == address_range[1]:
                 return ["bc1qnext"]
             first, last = address_range
             return [f"bc1q{0 if '/0/*)' in descriptor else 1}{index:04d}" for index in range(first, last + 1)]
