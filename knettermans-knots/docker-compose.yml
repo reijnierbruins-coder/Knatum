@@ -21,7 +21,7 @@ services:
     # Published by this repository's build workflow under a version-specific GHCR tag.
     # Keep this tag in sync with the app version; the CI pipeline rebuilds it from
     # the pinned Paulscode source commit.
-    image: ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1
+    image: ghcr.io/knettermangh/knettermans-knots:29.5.1.1
     user: "1000:1000"
     restart: on-failure
     # bitcoind flushes its chainstate on shutdown, and a stop that does not wait

@@ -28,4 +28,4 @@ echo
 echo "Knettermans store files staged at: $STORE_DIR"
 echo "The matching Docker images have been loaded."
 echo "If your umbrelOS version does not automatically list a locally staged store,"
-echo "add https://github.com/reijnierbruins-coder/umbrel under Community App Stores."
+echo "add https://github.com/knettermangh/umbrel under Community App Stores."

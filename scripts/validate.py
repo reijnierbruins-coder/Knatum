@@ -29,8 +29,8 @@ assert 'APP_KNETTERMANS_KNOTS_RPC_PORT="18447"' in kexports
 assert 'APP_KNETTERMANS_KNOTS_P2P_WHITEBIND_PORT="18448"' in kexports
 assert "23338:23338" in dcompose
 assert "APP_KNETTERMANS_DATUM_GATEWAY_IP" in (root/"knettermans-datum/exports.sh").read_text()
-assert "raw.githubusercontent.com/reijnierbruins-coder/umbrel/main/Datum%20Pictogram.jpg" in (root/"knettermans-datum/umbrel-app.yml").read_text()
-assert "raw.githubusercontent.com/reijnierbruins-coder/umbrel/main/Knots%20Pictogram%20.jpg" in (root/"knettermans-knots/umbrel-app.yml").read_text()
+assert "raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg" in (root/"knettermans-datum/umbrel-app.yml").read_text()
+assert "raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg" in (root/"knettermans-knots/umbrel-app.yml").read_text()
 cfg=json.loads((root/"knettermans-datum/data/settings/datum_gateway_config.json").read_text())
 assert cfg["stratum"]["listen_port"]==23338
 assert "KNETTERMANS_MAX_HASHRATE_TH_SEC 100.0" in (root/"scripts/patch_datum_source.py").read_text()
