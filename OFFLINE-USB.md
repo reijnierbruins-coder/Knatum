@@ -1,13 +1,17 @@
-# USB bundle
+# Store ZIP transfer
 
-The GitHub Actions build creates `knettermans-umbrel-offline.zip` containing both Umbrel app folders and a Docker image archive for the matching GHCR image tags.
+The GitHub **Download ZIP** archive contains Store source files only. It does not contain Docker images and is not an offline installer.
 
-On the Umbrel host, extract the ZIP and run:
+Add the development Store to Umbrel:
 
-```bash
-./install-offline.sh
+```
+https://github.com/reijnierbruins-coder/Knatum
 ```
 
-The script loads the prebuilt images and stages the community-store files under `~/umbrel/app-stores/knettermans`. If your umbrelOS release does not automatically discover a locally staged store, add the GitHub store URL in App Store → ⋯ → Community App Stores when network access is available.
+To transfer the finished Store to the publication repository:
 
-The USB bundle avoids downloading the Docker images during installation. It does not contain a copy of the Bitcoin blockchain; Knots still synchronizes its configured pruned chain on first start.
+1. Download the ZIP from this development repository and extract it.
+2. Upload the contents inside the extracted folder—not the wrapper folder—to the root of `knettermangh/umbrel`.
+3. Update repository, pictogram and image references, and publish all matching image tags under `ghcr.io/knettermangh` before adding the destination Store to Umbrel.
+
+The optional `install-offline.sh` script only stages the three app directories, Store metadata and pictograms in a local Umbrel app-store directory. It does not load or build images. Knots still synchronizes its configured pruned chain on first start.

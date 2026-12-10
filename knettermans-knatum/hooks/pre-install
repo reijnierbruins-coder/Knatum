@@ -6,22 +6,6 @@ set -euo pipefail
 APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")}"
 mkdir -p "${APP_DATA_DIR}/data/knots/app" "${APP_DATA_DIR}/data/datum/settings" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
 
-# Docker Compose validates env_file paths during "compose pull". Create the
-# bundled node's private Tor control env file before the first image pull.
-TOR_ENV_FILE="${APP_DATA_DIR}/tor-control.env"
-if [[ ! -s "${TOR_ENV_FILE}" ]]; then
-  command -v openssl >/dev/null 2>&1 || { echo "Knatum: openssl is required to generate Tor control credentials."; exit 1; }
-  TOR_CONTROL_PASSWORD="$(openssl rand -hex 32)"
-  umask 077
-  TEMP_FILE="${TOR_ENV_FILE}.tmp.$$"
-  printf 'TOR_CONTROL_PASSWORD=%s\n' "${TOR_CONTROL_PASSWORD}" > "${TEMP_FILE}"
-  chmod 600 "${TEMP_FILE}"
-  mv "${TEMP_FILE}" "${TOR_ENV_FILE}"
-fi
-
-if ! grep -Eq '^TOR_CONTROL_PASSWORD=[0-9a-f]{64}$' "${TOR_ENV_FILE}"; then
-  echo "Knatum: Tor control credential file is invalid; refusing to install."
-  exit 1
-fi
-
-chmod 600 "${TOR_ENV_FILE}"
+# Compose validates env_file paths during image pulls. Share the same
+# idempotent creator used by pre-start so upgrades can recover missing state.
+bash "$(dirname "${BASH_SOURCE[0]}")/ensure-tor-control-env"

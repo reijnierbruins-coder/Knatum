@@ -11,21 +11,22 @@ if [[ ! -d "$UMBREL_ROOT" ]]; then
   exit 1
 fi
 
-if [[ -f "$HERE/images.tar.gz" ]]; then
-  echo "Loading Knettermans Knots and Datum images..."
-  gzip -dc "$HERE/images.tar.gz" | docker load
-else
-  echo "images.tar.gz is missing; this is a source-only bundle." >&2
-  exit 1
-fi
+for required in umbrel-app-store.yml knettermans-knots knettermans-datum knettermans-knatum "Knots Pictogram .jpg" "Datum Pictogram.jpg"; do
+  if [[ ! -e "$HERE/$required" ]]; then
+    echo "Required Store item is missing: $required" >&2
+    exit 1
+  fi
+done
 
 mkdir -p "$STORE_DIR"
 cp "$HERE/umbrel-app-store.yml" "$STORE_DIR/"
-cp -a "$HERE/knettermans-knots" "$STORE_DIR/"
-cp -a "$HERE/knettermans-datum" "$STORE_DIR/"
+for app in knettermans-knots knettermans-datum knettermans-knatum; do
+  rm -rf "$STORE_DIR/$app"
+  cp -a "$HERE/$app" "$STORE_DIR/"
+done
+cp "$HERE/Knots Pictogram .jpg" "$STORE_DIR/"
+cp "$HERE/Datum Pictogram.jpg" "$STORE_DIR/"
 
-echo
-echo "Knettermans store files staged at: $STORE_DIR"
-echo "The matching Docker images have been loaded."
-echo "If your umbrelOS version does not automatically list a locally staged store,"
-echo "add https://github.com/knettermangh/umbrel under Community App Stores."
+echo "Store source files staged at: $STORE_DIR"
+echo "This script does not load or build Docker images."
+echo "Every referenced GHCR image must already exist and be publicly pullable."

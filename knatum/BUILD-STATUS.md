@@ -1,47 +1,53 @@
-# Knatum integration — current verified repository state
+# Knatum — development build status
 
-Repository: knettermangh/umbrel
-Work branch: fix/knatum-existing-node-and-ui
-Current base: main at 94be928703ddb653ed08914ae2b25b3de014f018
+## Repository and Store
 
-This branch addresses the first-install port collision, bundled-node defaults, dashboard navigation and native wallet-section navigation. It does not claim that a live Umbrel installation or a real-money wallet workflow has been tested.
+- Development repository: `reijnierbruins-coder/Knatum`
+- Development Store URL: https://github.com/reijnierbruins-coder/Knatum
+- Future publication repository: `knettermangh/umbrel`
+- Store ID: `knettermans`
+- App folders: `knettermans-knots`, `knettermans-datum`, and `knettermans-knatum`, all at the repository root.
 
-## What this branch changes
+The development manifests and pictograms point to this repository. The destination repository is not used by the development Store.
 
-- Detects an installed Knettermans BLAKE2b Knots app and reuses its node IP, RPC port, RPC cookie and data directory read-only.
-- Reuses the matching Knettermans Datum app when installed; otherwise starts only the Datum service needed by Knatum.
-- Detects and reuses the compatible PaulsCode BLAKE2b Knots/Datum pair.
-- Uses Docker Compose profiles so Knatum does not start duplicate Knots, Datum, Tor or I2P services when existing services are reused.
-- Keeps a self-contained bundled mode for a clean Umbrel installation.
-- Seeds the bundled node with the known-good 5 GB prune defaults, disables block-filter indexes while pruning is active, repairs stale entrypoint-generated RPC configuration, and starts Tor/I2P before the bundled node.
-- Adds a Back to Knatum link to proxied Knots and Datum HTML dashboards.
-- Makes the wallet and signer-handoff section links native anchors, so they still navigate if the browser JavaScript bundle fails to load.
-- Makes the signer panel explicitly describe the current scope: it is an Android offline-signing handoff guide, not an embedded browser signer.
-- Updates the web image to 0.1.2 and expands CI validation for the profiles, hooks and navigation.
+## Current Knatum release candidate
 
-## Data safety
+- Manifest version: `0.1.38`
+- Web image: `ghcr.io/reijnierbruins-coder/knatum:0.1.38`
+- Bundled Knots image: `ghcr.io/reijnierbruins-coder/knatum-knots:0.1.38`
+- Knatum runs its own Knots, Datum, Tor and I2P services; it does not depend on separately installed Knettermans apps.
+- The startup repair helper creates a missing or malformed Tor control credential file safely on both install and start, preserving an existing valid secret.
 
-When an existing compatible node is detected, Knatum mounts its data directory read-only into the web service to read the RPC cookie. It does not stop, restart, copy, migrate, chown or delete that node's data.
+## Current PR change
 
-When no compatible node is detected, Knatum uses its own app-data directory for the bundled node. The optional migration script remains copy-only and refuses to overwrite a non-empty destination. Do not run it for the normal existing-node reuse path.
+PR #53 is the working change for the upgrade-safe Tor credential fix and development Store reference corrections. It is not merged. Its latest workflow result must be checked before treating the code as validated.
 
-## Validation
+The regression test `knettermans-knatum/tests/test-tor-control-env.sh` covers first creation, preservation across restarts, malformed-file recovery and file permissions.
 
-The branch's GitHub Actions run must pass:
-1. Manifest and Compose validation, including manifest version 1.1 and the service profiles.
-2. Shell syntax checks for the exports and lifecycle hooks.
-3. Synthetic profile-selection tests for clean Umbrel, existing Knettermans services and the PaulsCode BLAKE2b pair.
-4. Python security and dashboard-navigation tests.
-5. Browser bundle build.
-6. AMD64 and ARM64 image manifest checks.
-7. Pull/run smoke test of the candidate web image and its health endpoint/assets.
+## Image publishing limitation
 
-A passing CI run does not replace testing on both target Umbrel machines. Still unverified until the user tests: live existing-node detection on the actual Umbrel host, live Knots RPC cookie access, node synchronization, Datum RPC connectivity, dashboard return navigation, Electrum scanning, Android PSBT round trip, regtest broadcast and production security review.
+The current Knatum workflow builds the Knatum web and bundled Knots images. It does not build the separate standalone `knettermans-knots` and `knettermans-datum` images.
 
-## Installation sequence
+The standalone Knots app and the Datum service inside Knatum require the matching images. Before those installs can succeed, these packages must be published under the development GHCR owner with the exact tags referenced by Compose:
 
-Review and merge this branch to main only after CI passes. The public repository can then be added in Umbrel under Community App Stores using:
+- `ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1`
+- `ghcr.io/reijnierbruins-coder/knettermans-datum:1.1.3.1`
 
-https://github.com/knettermangh/umbrel
+Their availability has not been verified here. Changing a Compose reference does not create or publish an image.
 
-The GHCR images must be publicly readable by the Umbrel host. Do not remove the old apps or their data as part of this test.
+## Validation and live testing
+
+A passing GitHub Actions run validates only the repository checks, test suite and image builds actually included in the workflow. It does not prove the standalone image tags exist, that a live Umbrel host can install the Store, or that a live node syncs and mines correctly.
+
+Still requires live verification on Umbrel:
+
+- Install/update of each app from the development Store.
+- Knatum startup recovery on an installation missing `tor-control.env`.
+- Knots RPC connectivity and node synchronization.
+- Datum status, configuration save/restart and miner connectivity.
+- Watch-only wallet address discovery, balances and transaction history.
+- Android offline signer PSBT round trip and regtest broadcast.
+
+## Final publication
+
+Only after development is accepted, transfer the ZIP contents to the root of `knettermangh/umbrel`, switch manifest/pictogram and image references to the destination owner, and publish all matching image tags there. Do not point the development Store at the destination repository during testing.
