@@ -267,7 +267,7 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
 def rewrite_datum_miner_endpoint_label(content: str) -> str:
     """Leave DATUM's first Stratum-info table cell blank and show the published host port."""
     content = re.sub(
-        r"Point\\s+Your\\s+Miner\\s+At\\s*:",
+        r"Point\s+Your\s+Miner\s+At\s*:",
         "",
         content,
         flags=re.IGNORECASE,
@@ -275,8 +275,8 @@ def rewrite_datum_miner_endpoint_label(content: str) -> str:
     # DATUM listens on 23338 internally; Umbrel publishes that listener on
     # host port 24338. Keep the displayed endpoint aligned with docker-compose.
     return re.sub(
-        r"(stratum\\+tcp://[A-Za-z0-9.-]+):\\d+\\b",
-        r"\\1:24338",
+        r"(stratum\+tcp://[A-Za-z0-9.-]+):\d+\b",
+        r"\1:24338",
         content,
         flags=re.IGNORECASE,
     )
