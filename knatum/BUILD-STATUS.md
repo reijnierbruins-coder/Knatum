@@ -1,6 +1,6 @@
 # Knatum integration — current verified repository state
 
-Repository: reijnierbruins-coder/Knatum
+Repository: knettermangh/umbrel
 Work branch: fix/knatum-existing-node-and-ui
 Current base: main at 94be928703ddb653ed08914ae2b25b3de014f018
 
@@ -42,6 +42,6 @@ A passing CI run does not replace testing on both target Umbrel machines. Still 
 
 Review and merge this branch to main only after CI passes. The public repository can then be added in Umbrel under Community App Stores using:
 
-https://github.com/reijnierbruins-coder/Knatum
+https://github.com/knettermangh/umbrel
 
 The GHCR images must be publicly readable by the Umbrel host. Do not remove the old apps or their data as part of this test.
