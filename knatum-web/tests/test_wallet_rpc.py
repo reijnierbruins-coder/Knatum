@@ -147,7 +147,7 @@ def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
             if address_range[0] == address_range[1] and "/*" not in descriptor:
                 return ["bc1qnext"]
             first, last = address_range
-            return [f"bc1q{0 if "/0/*)" in descriptor else 1}{index:04d}" for index in range(first, last + 1)]
+            return [f"bc1q{0 if '/0/*)' in descriptor else 1}{index:04d}" for index in range(first, last + 1)]
         raise AssertionError(f"Unexpected RPC method: {method}")
 
     monkeypatch.setattr(main, "rpc", fake_rpc)
