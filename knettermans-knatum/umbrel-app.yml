@@ -11,11 +11,11 @@ description: >-
   Signing remains on the separate Android Knettermans Offline Signer.
 developer: Knettermans
 submitter: Knettermans
-submission: https://github.com/knettermangh/umbrel
+submission: https://github.com/reijnierbruins-coder/Knatum
 dependencies: []
-website: https://github.com/knettermangh/umbrel
-repo: https://github.com/knettermangh/umbrel
-support: https://github.com/knettermangh/umbrel/issues
+website: https://github.com/reijnierbruins-coder/Knatum
+repo: https://github.com/reijnierbruins-coder/Knatum
+support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 8080
 path: ""
 defaultUsername: "admin"
@@ -54,10 +54,10 @@ widgets:
       text: "83%"
       progressLabel: "In progress"
       progress: 0.83
-icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
+icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Knots%20Pictogram%20.jpg
 gallery:
-  - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
-  - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Datum%20Pictogram.jpg
+  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Knots%20Pictogram%20.jpg
+  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Datum%20Pictogram.jpg
 releaseNotes: >-
   Version 0.1.38 makes startup safe for upgrades and restores the Store pictogram. Version 0.1.37 removes the Wallet Generator light/dark toggle and keeps
   its original dark appearance fixed. Version 0.1.35's DATUM miner port and
