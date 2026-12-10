@@ -14,7 +14,7 @@ Each app directory is at the repository root beside `umbrel-app-store.yml`, as r
 
 ## Important image publishing note
 
-The existing Knots and Datum app manifests continue to use their currently published GHCR images so existing image downloads are not broken. Those container images must be copied or rebuilt and published under the public store owner's GHCR namespace before their image URLs can be switched. The Knatum release workflow builds its own images. Do not change the Knots or Datum image references until the replacement images are publicly pullable.
+All app Compose files now point to the canonical `ghcr.io/knettermangh` namespace. Before the store is installable from the new repository, the standalone Knots and Datum images must be rebuilt or republished under that namespace. The Knatum workflow builds the Knatum web and Knatum Knots images under the owner of whichever repository hosts this workflow; after it is uploaded to `knettermangh/umbrel`, those builds publish under `ghcr.io/knettermangh`. The standalone Knots and Datum images still need their own publishing step.
 
 ## Knatum safety
 

@@ -11,11 +11,11 @@ description: >-
   Signing remains on the separate Android Knettermans Offline Signer.
 developer: Knettermans
 submitter: Knettermans
-submission: https://github.com/reijnierbruins-coder/Knatum
+submission: https://github.com/knettermangh/umbrel
 dependencies: []
-website: https://github.com/reijnierbruins-coder/Knatum
-repo: https://github.com/reijnierbruins-coder/Knatum
-support: https://github.com/reijnierbruins-coder/Knatum/issues
+website: https://github.com/knettermangh/umbrel
+repo: https://github.com/knettermangh/umbrel
+support: https://github.com/knettermangh/umbrel/issues
 port: 8080
 path: ""
 defaultUsername: "admin"
@@ -54,10 +54,10 @@ widgets:
       text: "83%"
       progressLabel: "In progress"
       progress: 0.83
-icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/knatum-web/app/static/logos/knots.jpg
 gallery:
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/knatum-web/app/static/logos/knots.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
   Version 0.1.37 removes the Wallet Generator light/dark toggle and keeps
   its original dark appearance fixed. Version 0.1.35's DATUM miner port and
