@@ -50,8 +50,18 @@ main:has(.dashboard-panel.active)>.tabs{display:none}
 /* Android-parity wallet history and additional balance rows */
 .wallet-extra-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1;margin-top:8px}
 .wallet-extra-balances>div{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--border,#333);border-radius:10px}
-.history-row{display:flex;flex-direction:column;gap:5px;padding:12px;border-bottom:1px solid var(--border,#333);overflow-wrap:anywhere}
+#history{overflow-x:auto}
+.history-row{display:grid;grid-template-columns:max-content max-content minmax(110px,1fr) minmax(140px,1.3fr) max-content;align-items:center;gap:10px;min-width:900px;padding:8px 0;border-bottom:1px solid var(--border,#333);overflow:hidden}
 .history-row:last-child{border-bottom:0}
+.history-row>strong,.history-row>small,.history-row>code{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .history-row small{color:var(--muted,#999)}
-.history-row code{font-size:11px;word-break:break-all}
+.history-row code{font-size:11px}
+.history-row .inline-actions{display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+.history-row .inline-actions button{padding:6px 9px;font-size:12px}
+#utxos{overflow-x:auto}
+.utxo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:720px;padding:8px 0}
+.utxo-info{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1}
+.utxo-info strong{white-space:nowrap}
+.utxo-info small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.utxo-row .utxo-select{width:auto;flex:0 0 auto;margin:0 8px 0 0;}
 @media(max-width:520px){.wallet-extra-balances{grid-template-columns:1fr}}
