@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.36"
+version: "0.1.37"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,7 +59,7 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.36 removes the Wallet Generator light/dark toggle and keeps
+  Version 0.1.37 removes the Wallet Generator light/dark toggle and keeps
   its original dark appearance fixed. Version 0.1.35's DATUM miner port and
   compact watch-only wallet layout fixes are retained.
 

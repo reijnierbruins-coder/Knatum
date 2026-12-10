@@ -12,6 +12,8 @@ on:
       - ".github/workflows/knatum-build.yml"
       - "README.md"
       - "knatum/BUILD-STATUS.md"
+      - "knettermans-knots/**"
+      - "knettermans-datum/**"
   push:
     branches:
       - main
@@ -23,6 +25,8 @@ on:
       - ".github/workflows/knatum-build.yml"
       - "README.md"
       - "knatum/BUILD-STATUS.md"
+      - "knettermans-knots/**"
+      - "knettermans-datum/**"
 concurrency:
   group: knatum-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -50,6 +54,19 @@ jobs:
           store_path = Path("umbrel-app-store.yml")
           store = yaml.safe_load(store_path.read_text())
           assert store["id"] == "knettermans"
+          expected_apps = {
+              "knettermans-knots": "knettermans-knots/umbrel-app.yml",
+              "knettermans-datum": "knettermans-datum/umbrel-app.yml",
+              "knettermans-knatum": "knettermans-knatum/umbrel-app.yml",
+          }
+          for app_id, app_manifest_path in expected_apps.items():
+              app_dir = Path(app_manifest_path).parent
+              assert app_dir.parent == Path("."), f"{app_id} must be directly under the store root"
+              assert (app_dir / "docker-compose.yml").is_file(), f"{app_id} Compose file missing"
+              app_manifest = yaml.safe_load(Path(app_manifest_path).read_text())
+              assert app_manifest["id"] == app_id, f"Unexpected app id in {app_manifest_path}"
+              assert isinstance(app_manifest.get("version"), str) and app_manifest["version"]
+          assert not Path("umbrel-main (3)").exists(), "Legacy nested app-store folder must be removed"
           manifest_path = Path("knettermans-knatum/umbrel-app.yml")
           compose_path = Path("knettermans-knatum/docker-compose.yml")
           assert manifest_path.is_file(), "Umbrel app must be at the store root"
