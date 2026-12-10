@@ -140,7 +140,10 @@ jobs:
           assert "up --detach app" in prestart
           assert "has_profile" not in prestart, "A stale profile guard must not block node startup"
           assert 'APP_KNATUM_KNOTS_P2P_WHITEBIND_PORT="18448"' in exports
-          assert "ensure-tor-control-env" in prestart and "ensure-tor-control-env" in preinstall\n          helper_path = Path("knettermans-knatum/hooks/ensure-tor-control-env")\n          assert helper_path.is_file(), "upgrade-safe Tor credential helper missing"\n          assert "rerun the app install/update" not in prestart
+          assert "ensure-tor-control-env" in prestart and "ensure-tor-control-env" in preinstall
+          helper_path = Path("knettermans-knatum/hooks/ensure-tor-control-env")
+          assert helper_path.is_file(), "upgrade-safe Tor credential helper missing"
+          assert "rerun the app install/update" not in prestart
           assert "HashedControlPassword" in prestart
           assert "HashedControlPassword" not in torrc or "$TOR_CONTROL_HASH" in torrc
           assert "39AF5EEFA4FC1D986022FDFB13663669" not in preinstall + prestart + torrc
