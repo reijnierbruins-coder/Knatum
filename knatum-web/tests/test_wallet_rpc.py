@@ -60,7 +60,9 @@ def test_wallet_scan_matches_android_descriptor_wallet_flow(monkeypatch):
                                      {"txid": "c" * 64, "address": used_by_path[(1, 2)]}]}
         if method == "deriveaddresses":
             descriptor, address_range = params
-            if address_range[0] == address_range[1] and "/*" not in descriptor:
+            assert "#" in descriptor, "deriveaddresses must receive a checksummed descriptor"
+            assert "/*" in descriptor, "deriveaddresses must receive a ranged descriptor"
+            if address_range[0] == address_range[1]:
                 return ["bc1qnext"]
             branch = 0 if "/0/*)" in descriptor else 1
             first, last = address_range
@@ -144,7 +146,9 @@ def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
             return {"transactions": []}
         if method == "deriveaddresses":
             descriptor, address_range = params
-            if address_range[0] == address_range[1] and "/*" not in descriptor:
+            assert "#" in descriptor, "deriveaddresses must receive a checksummed descriptor"
+            assert "/*" in descriptor, "deriveaddresses must receive a ranged descriptor"
+            if address_range[0] == address_range[1]:
                 return ["bc1qnext"]
             first, last = address_range
             return [f"bc1q{0 if '/0/*)' in descriptor else 1}{index:04d}" for index in range(first, last + 1)]
@@ -162,6 +166,56 @@ def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
     assert rescan[1] == [999991, 1000000]
     assert response.json()["incremental_rescan_start"] == 999991
 
+
+
+def test_create_psbt_derives_change_address_from_checksummed_ranged_descriptor(monkeypatch):
+    import hashlib
+
+    xpub = "xpub" + "1" * 107
+    wallet_name = "knettermans_watchonly_deadbeef_" + hashlib.sha256(xpub.encode()).hexdigest()[:8]
+    calls = []
+
+    def fake_rpc(method, params=None, timeout=None, wallet=None):
+        calls.append((method, params, timeout, wallet))
+        if method == "listwallets":
+            return [wallet_name]
+        if method == "getdescriptorinfo":
+            return {"descriptor": "wpkh([deadbeef/84h/0h/0h]" + xpub + "/1/*)#12345678"}
+        if method == "deriveaddresses":
+            descriptor, address_range = params
+            assert "#" in descriptor
+            assert "/*" in descriptor
+            assert address_range == [7, 7]
+            return ["bc1qchange0007"]
+        if method == "getaddressinfo":
+            assert params == ["bc1qchange0007"]
+            return {"ismine": True}
+        if method == "walletcreatefundedpsbt":
+            return {"psbt": "unsigned-psbt", "fee": 0.00001, "changepos": 1}
+        if method == "walletprocesspsbt":
+            return {"psbt": "processed-psbt", "complete": False}
+        raise AssertionError(f"Unexpected RPC method: {method}")
+
+    monkeypatch.setattr(main, "rpc", fake_rpc)
+    client = TestClient(main.app)
+    response = client.post(
+        "/knatum-api/wallet/create-psbt",
+        json={
+            "account_xpub": xpub,
+            "fingerprint": "deadbeef",
+            "destination": "bc1qrecipient0000000000000000000000000000000",
+            "amount_sats": 100000,
+            "fee_rate_sat_vb": "2",
+            "change_index": 7,
+            "selected_outpoints": [],
+        },
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["change_address"] == "bc1qchange0007"
+    assert response.json()["psbt"] == "processed-psbt"
+    derive_call = next(call for call in calls if call[0] == "deriveaddresses")
+    assert derive_call[3] is None
 
 def test_wallet_unlock_releases_all_reserved_outputs(monkeypatch):
     import hashlib

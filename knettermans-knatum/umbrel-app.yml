@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.33"
+version: "0.1.34"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,8 +59,9 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.33 changes only the DATUM Stratum Server Info endpoint port
-  from 23338 to 24338. The existing label and all other table text are kept.
+  Version 0.1.34 fixes watch-only wallet address derivation by using the
+  checksummed ranged descriptors required by Knots RPC for receive and change
+  addresses. Regression tests now enforce the real RPC descriptor contract.
 
 backupIgnore:
   - data/knots/blocks

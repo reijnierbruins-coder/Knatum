@@ -827,7 +827,9 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
     last = {0: -1, 1: -1}
     address_map = {}
     for branch in (0, 1):
-        raw = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
+        # Reuse the checksummed descriptor returned by getdescriptorinfo.
+        # Knots requires a checksum for deriveaddresses.
+        raw = descriptors[branch]
         start = 0
         gap = 0
         while start < 5000 and gap < 75:
@@ -902,8 +904,8 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         item["blocktime"] = meta.get("blocktime", item.get("blocktime", item.get("time", 0)))
         item["confirmations"] = meta.get("confirmations", item.get("confirmations", 0))
 
-    next_descriptor = descriptors[0].split("#", 1)[0].replace("/*", f"/{next_receive}")
-    next_address = rpc("deriveaddresses", [next_descriptor, [next_receive, next_receive]])[0]
+    # Keep the ranged, checksummed descriptor and provide the single-index range.
+    next_address = rpc("deriveaddresses", [descriptors[0], [next_receive, next_receive]])[0]
     return {
         "wallet_name": wallet_name, "height": height, "bestblock": best_hash,
         "prune_height": prune_height, "rescan_start": rescan_start,
@@ -962,7 +964,9 @@ def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
         selected.append({"txid": txid, "vout": vout})
 
     desc_info = rpc("getdescriptorinfo", [f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/1/*)"])
-    change_descriptor = str(desc_info.get("descriptor", "")).split("#", 1)[0].replace("/*", f"/{body.change_index}")
+    change_descriptor = str(desc_info.get("descriptor", ""))
+    if not change_descriptor:
+        raise HTTPException(status_code=502, detail="Knots did not return a checksummed change descriptor.")
     change_address = rpc("deriveaddresses", [change_descriptor, [body.change_index, body.change_index]])[0]
     address_info = rpc("getaddressinfo", [change_address], wallet=wallet_name)
     if not address_info.get("ismine"):
