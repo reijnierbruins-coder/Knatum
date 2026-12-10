@@ -265,15 +265,7 @@ def rewrite_datum_root_paths(content: str, prefix: str) -> str:
 
 
 def rewrite_datum_miner_endpoint_label(content: str) -> str:
-    """Normalize DATUM's miner endpoint heading to Knatum's requested wording."""
-    content = re.sub(
-        r"Point\s+Your\s+Miner\s+At\s*:",
-        "Point your miner at:",
-        content,
-        flags=re.IGNORECASE,
-    )
-    # The miner connects to Umbrel's published host port, not DATUM's
-    # container-internal port. Normalize the displayed Stratum URL to 24338.
+    """Change only DATUM's displayed Stratum endpoint port to the published host port."""
     return re.sub(
         r"(stratum\+tcp://[A-Za-z0-9.-]+):\d+\b",
         r"\1:24338",
