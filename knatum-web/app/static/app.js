@@ -83,7 +83,31 @@ function setupTabs(){
  window.addEventListener("popstate",activateFromLocation);
  window.addEventListener("pageshow",scrollWorkspaceToTop);
  const datumFrame=document.querySelector("#datum iframe");
- if(datumFrame){const resetDatumFrame=()=>{try{const frameWindow=datumFrame.contentWindow;frameWindow.history.scrollRestoration="manual";frameWindow.scrollTo(0,0);}catch{}};datumFrame.addEventListener("load",resetDatumFrame);if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();}
+ if(datumFrame){
+  let observedDatumDocument=null;
+  const resetDatumFrame=()=>{
+   try{
+    const frameWindow=datumFrame.contentWindow,doc=frameWindow.document;
+    frameWindow.history.scrollRestoration="manual";frameWindow.scrollTo(0,0);
+    if(!doc.body||doc===observedDatumDocument)return;
+    const correctMinerEndpoint=()=>{
+     const walker=doc.createTreeWalker(doc.body,frameWindow.NodeFilter.SHOW_TEXT);
+     let node;
+     while((node=walker.nextNode())){
+      const current=node.nodeValue||"";
+      const corrected=current.replace(/(stratum\+tcp:\/\/[A-Za-z0-9.-]+):\d+\b/gi,"$1:24338");
+      if(corrected!==current)node.nodeValue=corrected;
+     }
+    };
+    correctMinerEndpoint();
+    const observer=new frameWindow.MutationObserver(correctMinerEndpoint);
+    observer.observe(doc.body,{childList:true,subtree:true,characterData:true});
+    observedDatumDocument=doc;
+   }catch{}
+  };
+  datumFrame.addEventListener("load",resetDatumFrame);
+  if(datumFrame.contentDocument?.readyState==="complete")resetDatumFrame();
+ }
  activateFromLocation();
 }
 function renderWallet(){
@@ -119,8 +143,8 @@ function renderWallet(){
   const row=document.createElement("div");row.className="history-row";
   const title=document.createElement("strong");title.textContent=(tx.category||"transaction").toUpperCase()+" · "+String(tx.amount??"0")+" XBT";
   const meta=document.createElement("small");const blockHeight=Number(tx.blockheight||tx.block_height||0);meta.textContent=(tx.confirmations>0?tx.confirmations+" confirmations":"Unconfirmed")+" · "+(tx.time?new Date(Number(tx.time)*1000).toLocaleString():"time unavailable")+(blockHeight?" · block "+blockHeight:"");
-  const addr=document.createElement("small");addr.textContent=tx.address||"";
-  const id=document.createElement("code");id.textContent=tx.txid||"";
+  const addr=document.createElement("small");addr.textContent=tx.address||"";addr.title=tx.address||"";
+  const id=document.createElement("code");id.textContent=tx.txid||"";id.title=tx.txid||"";
   row.append(title,meta,addr,id);
   const actions=document.createElement("div");actions.className="inline-actions";
   if(tx.address){const copyAddress=document.createElement("button");copyAddress.className="secondary";copyAddress.textContent="Copy address";copyAddress.addEventListener("click",()=>navigator.clipboard.writeText(tx.address).then(()=>toast("Address copied")));actions.append(copyAddress);}
@@ -130,12 +154,12 @@ function renderWallet(){
  const ul=$("utxos");ul.innerHTML="";ul.classList.toggle("empty",utxos.length===0);
  if(!utxos.length)ul.textContent="No unspent outputs found.";
  utxos.forEach((u,i)=>{
-  const row=document.createElement("label");row.className="utxo-row";const left=document.createElement("span");
+  const row=document.createElement("label");row.className="utxo-row";
   const cb=document.createElement("input");cb.type="checkbox";cb.className="utxo-select";cb.checked=false;cb.dataset.index=String(i);
-  const info=document.createElement("span"),amount=document.createElement("strong"),meta=document.createElement("small");
+  const info=document.createElement("span");info.className="utxo-info";const amount=document.createElement("strong"),meta=document.createElement("small");
   const txTime=scanData.transaction_times?.[u.txid]?.time;const when=txTime?new Date(Number(txTime)*1000).toLocaleString():"time unavailable";
   amount.textContent=xbtFromSats(u.value)+" XBT";meta.textContent=u.txid.slice(0,16)+"…:"+u.vout+" · "+u.confirmations+" confirmations · block "+u.height+" · "+when+" · "+(u.address||"")+(u.coinbase&&!u.mature?" · IMMATURE COINBASE":"");
-  info.append(amount,meta);left.append(cb,info);row.append(left);ul.append(row);
+  info.append(amount,meta);row.append(info,cb);ul.append(row);
  });
  $("create-psbt").disabled=!utxos.some(u=>u.spendable&&u.safe&&u.confirmations>0&&u.mature);
  setStatus("Android-style Knots descriptor wallet scan complete.");
