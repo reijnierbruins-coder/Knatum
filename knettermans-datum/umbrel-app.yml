@@ -142,9 +142,9 @@ support: https://github.com/knettermangh/umbrel/issues
 port: 7159
 # Community stores must supply full URLs for icon and gallery — Umbrel's resolver
 # only auto-prefixes URLs for the official umbrel-app-store.
-icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Datum%20Pictogram.jpg
 gallery:
-  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Datum%20Pictogram.jpg
 path: ""
 defaultUsername: "admin"
 deterministicPassword: true
