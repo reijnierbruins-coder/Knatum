@@ -797,8 +797,15 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
     if not wallet_info.get("descriptors", False):
         raise HTTPException(status_code=500, detail="Safety check failed: wallet is not descriptor-based.")
     processed_height = int((wallet_info.get("lastprocessedblock") or {}).get("height", -1))
+    # importdescriptors performs the initial timestamp-based rescan itself. On
+    # later refreshes, never restart from pruneheight just because the wallet is
+    # one or more blocks behind the chain tip: resume immediately after the last
+    # block the wallet actually processed, matching Android's one-time scan state.
+    incremental_rescan_start = None
     if not requests and processed_height < height:
-        rpc("rescanblockchain", [rescan_start, height], timeout=900, wallet=wallet_name)
+        incremental_rescan_start = max(rescan_start, processed_height + 1 if processed_height >= 0 else rescan_start)
+        if incremental_rescan_start <= height:
+            rpc("rescanblockchain", [incremental_rescan_start, height], timeout=900, wallet=wallet_name)
 
     wallet_info = rpc("getwalletinfo", wallet=wallet_name)
     balances = rpc("getbalances", wallet=wallet_name) or {}
@@ -816,31 +823,33 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
             if address:
                 used_addresses.add(address)
 
+    # Discover addresses in sequential batches and stop at the same 75-address
+    # gap limit as Android. The previous browser implementation derived all
+    # 10,000 addresses on every refresh, even when the wallet used only index 0.
+    used = []
+    last = {0: -1, 1: -1}
     address_map = {}
     for branch in (0, 1):
         raw = f"wpkh([{fingerprint}/84h/0h/0h]{xpub}/{branch}/*)"
-        derived = rpc("deriveaddresses", [raw, [0, 4999]])
-        for index, address in enumerate(derived):
-            address_map[address] = {"branch": branch, "index": index}
-    # Match wallet_engine.find_next_indices exactly: discover sequentially from
-    # index zero and stop each branch after 75 consecutive unused addresses.
-    used = []
-    address_by_path = {(meta["branch"], meta["index"]): address for address, meta in address_map.items()}
-    last = {0: -1, 1: -1}
-    for branch in (0, 1):
+        start = 0
         gap = 0
-        for index in range(5000):
-            address = address_by_path.get((branch, index))
-            if address is None:
-                raise HTTPException(status_code=502, detail="Knots address derivation returned an incomplete descriptor range.")
-            if address in used_addresses:
-                used.append({"address": address, "branch": branch, "index": index})
-                last[branch] = index
-                gap = 0
-            else:
-                gap += 1
-            if gap >= 75:
-                break
+        while start < 5000 and gap < 75:
+            end = min(start + 74, 4999)
+            derived = rpc("deriveaddresses", [raw, [start, end]])
+            if not isinstance(derived, list) or len(derived) != end - start + 1:
+                raise HTTPException(status_code=502, detail="Knots returned an incomplete descriptor address batch.")
+            for offset, address in enumerate(derived):
+                index = start + offset
+                address_map[address] = {"branch": branch, "index": index}
+                if address in used_addresses:
+                    used.append({"address": address, "branch": branch, "index": index})
+                    last[branch] = index
+                    gap = 0
+                else:
+                    gap += 1
+                if gap >= 75:
+                    break
+            start = end + 1
         if gap < 75:
             raise HTTPException(status_code=400, detail="Wallet address use exceeds the current 5000-address scan range.")
     next_receive, next_change = last[0] + 1, last[1] + 1
@@ -862,21 +871,38 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         item["spendable"] = bool(item.get("spendable", False))
         item["safe"] = bool(item.get("safe", False))
 
+    # listtransactions already contains time, blocktime and confirmations.
+    # Do not issue one sequential gettransaction RPC for every history row: on
+    # a wallet with hundreds/thousands of transactions that creates a long
+    # serial HTTP-RPC tail. Android only looks up timestamps missing from UTXOs.
     tx_times = {}
-    txids = {item.get("txid") for item in transactions if item.get("txid")}
-    txids.update(item.get("txid") for item in unspents if item.get("txid"))
-    for txid in txids:
+    for item in transactions:
+        txid = item.get("txid")
+        if not txid:
+            continue
+        tx_times[txid] = {
+            "time": int(item.get("time", item.get("timereceived", 0))),
+            "blocktime": int(item.get("blocktime", item.get("time", item.get("timereceived", 0)))),
+            "confirmations": int(item.get("confirmations", 0)),
+        }
+    missing_utxo_txids = {
+        item.get("txid") for item in unspents
+        if item.get("txid") and item.get("txid") not in tx_times
+    }
+    for txid in missing_utxo_txids:
         try:
             tx = rpc("gettransaction", [txid, True, True], wallet=wallet_name)
-            tx_times[txid] = {"time": int(tx.get("time", tx.get("timereceived", 0))),
-                              "blocktime": int(tx.get("blocktime", tx.get("time", 0))),
-                              "confirmations": int(tx.get("confirmations", 0))}
+            tx_times[txid] = {
+                "time": int(tx.get("time", tx.get("timereceived", 0))),
+                "blocktime": int(tx.get("blocktime", tx.get("time", 0))),
+                "confirmations": int(tx.get("confirmations", 0)),
+            }
         except HTTPException:
             continue
     for item in transactions:
         meta = tx_times.get(item.get("txid"), {})
-        item["time"] = meta.get("time", item.get("time", 0))
-        item["blocktime"] = meta.get("blocktime", item.get("blocktime", 0))
+        item["time"] = meta.get("time", item.get("time", item.get("timereceived", 0)))
+        item["blocktime"] = meta.get("blocktime", item.get("blocktime", item.get("time", 0)))
         item["confirmations"] = meta.get("confirmations", item.get("confirmations", 0))
 
     next_descriptor = descriptors[0].split("#", 1)[0].replace("/*", f"/{next_receive}")
@@ -889,7 +915,7 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         "balances": {"confirmed": watch.get("trusted", "0"), "pending": watch.get("untrusted_pending", "0"),
                      "immature": watch.get("immature", "0")},
         "transactions": transactions, "unspents": unspents, "transaction_times": tx_times,
-        "wallet_info": wallet_info, "history_available": True, "history_count": len(transactions),
+        "wallet_info": wallet_info, "incremental_rescan_start": incremental_rescan_start, "history_available": True, "history_count": len(transactions),
     }
 
 @app.post("/knatum-api/wallet/create-psbt")
