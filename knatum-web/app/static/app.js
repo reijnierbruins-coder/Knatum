@@ -77,7 +77,7 @@ function renderWallet(){
  const generated=(scanData.generated_receive_indexes||[]).map(index=>({...derive(0,index),kind:"generated"}));
  const next=derive(0,scanData.next_receive_index);
  const list=$("addresses");list.innerHTML="";list.classList.remove("empty");
- const rows=[...used,...generated,next];rows.sort((a,b)=>a.branch-b.branch||a.index-b.index||({used:0,generated:1,next:2}[a.kind]-{used:0,generated:1,next:2}[b.kind]));
+ const rowsByPath=new Map();used.forEach(item=>rowsByPath.set(item.branch+":"+item.index,item));generated.forEach(item=>{const key=item.branch+":"+item.index;if(!rowsByPath.has(key))rowsByPath.set(key,item);});rowsByPath.set(next.branch+":"+next.index,{...next,kind:"next"});const rows=[...rowsByPath.values()];rows.sort((a,b)=>a.branch-b.branch||a.index-b.index||({used:0,generated:1,next:2}[a.kind]-{used:0,generated:1,next:2}[b.kind]));
  rows.forEach(a=>{const row=document.createElement("div");row.className="address-row";const left=document.createElement("div");const label=a.kind==="next"?"next":a.kind==="generated"?"generated":"used";const small=document.createElement("small");small.textContent=(a.branch===0?"Receive":"Change")+" · index "+a.index+" · "+label;const code=document.createElement("code");code.textContent=a.address;left.append(small,code);const copy=document.createElement("button");copy.className="secondary";copy.textContent="Copy";copy.addEventListener("click",()=>navigator.clipboard.writeText(a.address).then(()=>toast("Address copied")));const qr=document.createElement("button");qr.className="secondary";qr.textContent="QR";qr.addEventListener("click",()=>window.KnatumQr?.showStaticQr(a.address,"Wallet address QR"));row.append(left,copy,qr);list.append(row);});
  $("generate-receive-address").disabled=false;$("unlock-wallet-utxos").disabled=false;
  const utxos=(scanData.unspents||[]).map(u=>{
@@ -141,8 +141,9 @@ async function scanWallet(){
   scanData={...result,fp,tip:result.height,historyAvailable:true,generated_receive_indexes:generatedIndexes,
    next_receive_index:Math.max(Number(result.next_receive_index||0),generatedIndexes.length?Math.max(...generatedIndexes)+1:0),
    next_change_index:Math.max(Number(result.next_change_index||0),Number.isFinite(savedChange)?savedChange:0)};
-  persistWalletProfile(false);renderWallet();updatePendingBroadcast();
+  persistWalletProfile(false);renderWallet();
   $("scan-status").textContent="Descriptor wallet scan complete. "+result.history_count+" wallet transactions; "+result.used_addresses.length+" used addresses. "+(result.prune_height>0?"WARNING: pruned node; history before block "+result.prune_height+" may be unavailable.":"Archival node: scan began at genesis.");
+  updatePendingBroadcast();
   toast("Watch-only wallet scanned using the Android descriptor-wallet workflow.");
  }catch(e){$("scan-status").textContent=e.message;toast(e.message);}
  finally{$("scan-wallet").disabled=false;}
