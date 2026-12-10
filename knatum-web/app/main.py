@@ -175,6 +175,11 @@ class WalletScan(BaseModel):
     range_end: int = Field(default=5000, ge=75, le=5000)
 
 
+class WalletUnlockRequest(BaseModel):
+    account_xpub: str = Field(min_length=100, max_length=120)
+    fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
+
+
 class WalletPsbtRequest(BaseModel):
     account_xpub: str = Field(min_length=100, max_length=120)
     fingerprint: str = Field(pattern=r"^[0-9a-fA-F]{8}$")
@@ -917,6 +922,24 @@ def scan_wallet_rpc(body: WalletScan, request: Request):
         "transactions": transactions, "unspents": unspents, "transaction_times": tx_times,
         "wallet_info": wallet_info, "incremental_rescan_start": incremental_rescan_start, "history_available": True, "history_count": len(transactions),
     }
+
+@app.post("/knatum-api/wallet/unlock")
+def unlock_wallet_utxos(body: WalletUnlockRequest, request: Request):
+    """Release every UTXO reservation held by this watch-only wallet."""
+    same_origin(request)
+    xpub = body.account_xpub.strip()
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not xpub.startswith("xpub") or len(xpub) != 111 or any(char not in alphabet for char in xpub):
+        raise HTTPException(status_code=400, detail="A valid public mainnet account xpub is required.")
+    import hashlib
+    wallet_name = f"knettermans_watchonly_{body.fingerprint.lower()}_{hashlib.sha256(xpub.encode()).hexdigest()[:8]}"
+    if wallet_name not in (rpc("listwallets") or []):
+        raise HTTPException(status_code=409, detail="Scan and load this watch-only wallet before unlocking its reserved outputs.")
+    unlocked = rpc("lockunspent", [True], wallet=wallet_name)
+    if unlocked is not True:
+        raise HTTPException(status_code=502, detail="Knots did not confirm that reserved wallet outputs were unlocked.")
+    return {"wallet_name": wallet_name, "unlocked": True}
+
 
 @app.post("/knatum-api/wallet/create-psbt")
 def create_wallet_psbt(body: WalletPsbtRequest, request: Request):
