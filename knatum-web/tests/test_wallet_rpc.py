@@ -162,6 +162,36 @@ def test_wallet_scan_resumes_from_last_processed_block(monkeypatch):
     assert rescan[1] == [999991, 1000000]
     assert response.json()["incremental_rescan_start"] == 999991
 
+
+def test_wallet_unlock_releases_all_reserved_outputs(monkeypatch):
+    import hashlib
+
+    xpub = "xpub" + "1" * 107
+    wallet_name = "knettermans_watchonly_deadbeef_" + hashlib.sha256(xpub.encode()).hexdigest()[:8]
+    calls = []
+
+    def fake_rpc(method, params=None, timeout=None, wallet=None):
+        calls.append((method, params, wallet))
+        if method == "listwallets":
+            return [wallet_name]
+        if method == "lockunspent":
+            assert params == [True]
+            assert wallet == wallet_name
+            return True
+        raise AssertionError(f"Unexpected RPC method: {method}")
+
+    monkeypatch.setattr(main, "rpc", fake_rpc)
+    client = TestClient(main.app)
+    response = client.post(
+        "/knatum-api/wallet/unlock",
+        json={"account_xpub": xpub, "fingerprint": "deadbeef"},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"wallet_name": wallet_name, "unlocked": True}
+    assert [call[0] for call in calls] == ["listwallets", "lockunspent"]
+
+
 def test_wallet_scan_rejects_private_or_non_mainnet_keys(monkeypatch):
     client = TestClient(main.app)
     response = client.post(
