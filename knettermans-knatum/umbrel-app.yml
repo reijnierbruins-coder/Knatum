@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-knatum
 category: Bitcoin
 name: Knatum
-version: "0.1.32"
+version: "0.1.33"
 tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
 description: >-
   One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
@@ -59,10 +59,8 @@ gallery:
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/knots.jpg
   - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/knatum-web/app/static/logos/datum.jpg
 releaseNotes: >-
-  Version 0.1.32 includes the watch-only wallet scan and functionality
-  improvements from the preceding release: incremental rescans, batched
-  address discovery, reduced redundant transaction lookups, and restored
-  browser wallet profile and receive-address history features.
+  Version 0.1.33 fixes the DATUM Stratum Server Info table: the first cell is
+  blank and the miner endpoint displays the published address and port 24338.
 
 backupIgnore:
   - data/knots/blocks
