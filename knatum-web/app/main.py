@@ -267,10 +267,10 @@ def rewrite_datum_miner_endpoint_label(content: str) -> str:
         content,
         flags=re.IGNORECASE,
     )
-    # DATUM listens inside the container on 23338; Umbrel publishes 24338.
-    # Only rewrite the advertised Stratum URL, not internal service traffic.
+    # The miner connects to Umbrel's published host port, not DATUM's
+    # container-internal port. Normalize the displayed Stratum URL to 24338.
     return re.sub(
-        r"(stratum\+tcp://[A-Za-z0-9.-]+):23338\b",
+        r"(stratum\+tcp://[A-Za-z0-9.-]+):\d+\b",
         r"\1:24338",
         content,
         flags=re.IGNORECASE,
