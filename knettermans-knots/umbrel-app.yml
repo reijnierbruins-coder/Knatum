@@ -60,9 +60,9 @@ support: https://github.com/knettermangh/umbrel/issues
 port: 7154
 # Community stores must supply full URLs for icon and gallery — Umbrel's resolver
 # only auto-prefixes URLs for the official umbrel-app-store.
-icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
 gallery:
-  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
 path: ""
 defaultPassword: ""
 releaseNotes: >-
