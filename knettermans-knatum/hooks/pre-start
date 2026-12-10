@@ -52,11 +52,10 @@ JSON
   done
   chown -R 1000:1000 "${KNOTS_DATA_DIR}/app"
 
+  # Updates do not run pre-install. Repair install-time state here as well so
+  # an older installation can start after receiving this hook update.
+  bash "${APP_PACKAGE_DIR}/hooks/ensure-tor-control-env"
   TOR_ENV_FILE="${APP_DATA_DIR}/tor-control.env"
-  if [[ ! -s "${TOR_ENV_FILE}" ]] || ! grep -Eq '^TOR_CONTROL_PASSWORD=[0-9a-f]{64}$' "${TOR_ENV_FILE}"; then
-    echo "Knatum: Tor control credential file is missing or invalid; rerun the app install/update."
-    exit 1
-  fi
   TOR_CONTROL_PASSWORD="$(sed -n 's/^TOR_CONTROL_PASSWORD=//p' "${TOR_ENV_FILE}")"
   TOR_CONTROL_HASH="$(python3 - "${TOR_CONTROL_PASSWORD}" <<'PY'
 import hashlib
