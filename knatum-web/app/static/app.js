@@ -95,7 +95,7 @@ function setupTabs(){
      let node;
      while((node=walker.nextNode())){
       const current=node.nodeValue||"";
-      const corrected=current.replace(/(stratum\\+tcp:\/\/[A-Za-z0-9.-]+):\\d+\\b/gi,"$1:24338");
+      const corrected=current.replace(/(stratum\+tcp:\/\/[A-Za-z0-9.-]+):\d+\b/gi,"$1:24338");
       if(corrected!==current)node.nodeValue=corrected;
      }
     };
