@@ -56,7 +56,7 @@ widgets:
       progress: 0.83
 icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
 gallery:
-  - https://raw.githubusercontent.com/knettermangh/umbrel/main/knatum-web/app/static/logos/knots.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Knots%20Pictogram%20.jpg
   - https://raw.githubusercontent.com/knettermangh/umbrel/main/umbrel-main/Datum%20Pictogram.jpg
 releaseNotes: >-
   Version 0.1.38 makes startup safe for upgrades and restores the Store pictogram. Version 0.1.37 removes the Wallet Generator light/dark toggle and keeps
