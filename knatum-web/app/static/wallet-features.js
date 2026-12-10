@@ -88,8 +88,6 @@ export function setupWalletFeatures({bitcoin,bip32,network,toast,getUnsignedPsbt
   $("gen-qr-xpub").addEventListener("click",()=>generatorWallet&&showStaticQr(generatorWallet.xpub,"Account xpub QR").catch(e=>toast(e.message)));
   $("gen-qr-fingerprint").addEventListener("click",()=>generatorWallet&&showStaticQr(generatorWallet.fingerprint,"Master fingerprint QR").catch(e=>toast(e.message)));
   $("gen-qr-combined").addEventListener("click",()=>{if(!generatorWallet)return;const data={type:"knettermans-watch-only",version:1,xpub:generatorWallet.xpub,fingerprint:generatorWallet.fingerprint,derivation:"m/84'/0'/0'"};showStaticQr(JSON.stringify(data),"Watch-only wallet import QR").catch(e=>toast(e.message));});
-  try{if(localStorage.getItem("knatum-wallet-generator-theme")==="light")$("generator-card").classList.add("generator-light");}catch{}
-  $("gen-theme-toggle").addEventListener("click",()=>{const light=$("generator-card").classList.toggle("generator-light");try{localStorage.setItem("knatum-wallet-generator-theme",light?"light":"dark");}catch{}});
   $("gen-mnemonic").addEventListener("input",()=>{const value=$("gen-mnemonic").value,word=value.split(/\s+/).pop().toLowerCase(),box=$("gen-suggestions");box.innerHTML="";if(word.length<2)return;words.filter(w=>w.startsWith(word)).slice(0,8).forEach(w=>{const b=document.createElement("button");b.type="button";b.className="suggestion";b.textContent=w;b.addEventListener("click",()=>{$("gen-mnemonic").value=value.slice(0,value.length-word.length)+w+" ";box.innerHTML="";$("gen-mnemonic").focus();});box.appendChild(b);});});
   window.addEventListener("pagehide",()=>{$("gen-mnemonic").value="";$("gen-passphrase").value="";generatorWallet=null;});
  }
