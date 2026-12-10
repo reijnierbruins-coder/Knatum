@@ -6,8 +6,9 @@ import os
 import yaml
 
 root = Path(__file__).resolve().parents[1]
-repository = os.environ.get("GITHUB_REPOSITORY", "reijnierbruins-coder/Knatum").lower()
+repository = os.environ.get("GITHUB_REPOSITORY", "reijnierbruins-coder/Knatum").strip("/")
 owner, repo_name = repository.split("/", 1)
+owner = owner.lower()
 raw = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/"
 store = yaml.safe_load((root / "umbrel-app-store.yml").read_text())
 assert store["id"] == "knettermans"
