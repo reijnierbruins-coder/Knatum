@@ -6,6 +6,17 @@ import * as ecc from "@bitcoin-js/tiny-secp256k1-asmjs";
 import { Buffer } from "buffer";
 import { setupWalletFeatures } from "./wallet-features.js";
 
+
+// Umbrel serves this app on the same port over HTTPS. Upgrade only the wallet
+// workspace when it is opened from an insecure HTTP context. Keep the Knots
+// dashboard and all other routes unchanged, and preserve the wallet tab/hash.
+const isWalletWorkspace = window.location.pathname === "/wallet" || window.location.pathname === "/wallet/";
+if (window.location.protocol === "http:" && window.isSecureContext === false && isWalletWorkspace) {
+  const secureUrl = new URL(window.location.href);
+  secureUrl.protocol = "https:";
+  window.location.replace(secureUrl.href);
+}
+
 globalThis.Buffer = Buffer;
 bitcoin.initEccLib(ecc);
 const bip32 = BIP32Factory(ecc);
