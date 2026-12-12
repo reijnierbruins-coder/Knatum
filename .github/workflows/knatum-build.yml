@@ -234,16 +234,16 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           recipe = Path("vendor/knots-build/Dockerfile").read_text()
-          marker = "FROM debian:bookworm-slim\\n\\n# Runtime dependencies, and what each is actually for:"
+          marker = "FROM debian:bookworm-slim\n\n# Runtime dependencies, and what each is actually for:"
           assert recipe.count(marker) == 1
-          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\\n\\n# Runtime dependencies, and what each is actually for:", 1)
+          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\n\n# Runtime dependencies, and what each is actually for:", 1)
           assert "ARG KNOTS_REF=b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1" in recipe
           app = Path("/tmp/knots-build-context/apps/backend/Dockerfile")
           dockerfile = app.read_text()
           old = "FROM paulscode/knots-blake2b:29.5.1.0 AS bitcoind_blake2b"
           assert dockerfile.count(old) == 1
           dockerfile = dockerfile.replace(old, "", 1)
-          app.write_text(recipe + "\\n\\n" + dockerfile)
+          app.write_text(recipe + "\n\n" + dockerfile)
           assert "AS bitcoind_blake2b" in app.read_text()
           assert "COPY --from=bitcoind_blake2b" in app.read_text()
           assert "FROM paulscode/" not in app.read_text()
