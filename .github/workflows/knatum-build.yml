@@ -412,6 +412,7 @@ jobs:
           source knatum-knots/UPSTREAM.lock
           test -d "$UPSTREAM_SOURCE_DIR"
           test -d "$UPSTREAM_BUILD_DIR"
+          mkdir -p upstream
           test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Dock.tsx")" = "$UPSTREAM_DOCK_BLOB"
           test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Header.tsx")" = "$UPSTREAM_HEADER_BLOB"
           cp -a "$UPSTREAM_SOURCE_DIR/." upstream/
