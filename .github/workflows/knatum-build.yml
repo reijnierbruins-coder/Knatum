@@ -1,4 +1,4 @@
-name: Knatum standalone build (manual only)
+name: Knatum standalone build
 on:
   push:
     branches: [feature/fully-standalone-knettermans, feature/paulscode-source-mirror]
@@ -276,7 +276,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
     needs: validate
     runs-on: ubuntu-24.04
     steps:
@@ -338,7 +338,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event.inputs.confirm_release == 'BUILD'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
     needs: [validate, build-knots, build-datum]
     runs-on: ubuntu-latest
     steps:
