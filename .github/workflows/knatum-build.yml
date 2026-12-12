@@ -99,7 +99,7 @@ jobs:
           standalone_knots = yaml.safe_load(Path("knettermans-knots/docker-compose.yml").read_text())
           standalone_datum = yaml.safe_load(Path("knettermans-datum/docker-compose.yml").read_text())
           assert standalone_knots["services"]["app"]["image"] == "ghcr.io/" + owner + "/knettermans-knots:" + knots_manifest["version"]
-          assert standalone_datum["services"]["gateway"]["image"] == "ghcr.io/" + owner + "/knettermans-datum:" + datum_manifest["version"]
+          assert standalone_datum["services"]["gateway"]["image"] == "ghcr.io/" + owner + "/knatum-datum:" + datum_manifest["version"]
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
           assert isinstance(manifest["version"], str) and manifest["version"], "Manifest version must be set"
@@ -117,7 +117,7 @@ jobs:
           expected_image = f"ghcr.io/{owner}/knatum:{manifest['version']}"
           assert services["web"]["image"] == expected_image, f"Compose image {services['web']['image']} does not match manifest version {manifest['version']}"
           assert services['app']['image'] == f"ghcr.io/{owner}/knatum-knots:{manifest['version']}"
-          assert services["datum"]["image"].startswith("ghcr.io/" + owner + "/knettermans-datum:")
+          assert services["datum"]["image"].startswith("ghcr.io/" + owner + "/knatum-datum:")
           assert not any("profiles" in service for service in services.values()), "Knatum startup must not depend on Compose profiles"
           assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_WEB_IP}"
           assert services["app_proxy"]["environment"]["APP_PORT"] == 8080
@@ -230,7 +230,15 @@ jobs:
           rm -rf /tmp/knots-build-context /tmp/datum-build-context
           mkdir -p /tmp/knots-build-context /tmp/datum-build-context
           cp -a vendor/knots-umbrel/. /tmp/knots-build-context/
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
           cp vendor/knots-build/entrypoint.sh /tmp/knots-build-context/entrypoint.sh
+          grep -Fq "href='/wallet#datum'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#watch'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#signer'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#wallet-generator'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "Knatum Bitcoin Node" /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
+          grep -Fq "useBitcoindVersion" /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
           python - <<'PY'
           from pathlib import Path
           recipe = Path("vendor/knots-build/Dockerfile").read_text()
@@ -324,17 +332,17 @@ jobs:
             DATUM_REF=4e05599a615a052b99de61965508530c18c4ac55
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=Knettermans DATUM Gateway built from vendored BLAKE2b source
+            org.opencontainers.image.description=Knatum DATUM Gateway built from vendored BLAKE2b source
           tags: |
-            ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ steps.datum.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ steps.datum.outputs.version }}
       - name: Verify published DATUM image platforms
         run: |
           set -euo pipefail
-          IMAGE="ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ github.sha }}"
-          docker buildx imagetools inspect "$IMAGE" | tee /tmp/knettermans-datum-manifests.txt
-          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knettermans-datum-manifests.txt
-          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knettermans-datum-manifests.txt
+          IMAGE="ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ github.sha }}"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/knatum-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-datum-manifests.txt
   build-web:
     permissions:
       contents: read
@@ -417,6 +425,10 @@ jobs:
           test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Dock.tsx")" = "$UPSTREAM_DOCK_BLOB"
           test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Header.tsx")" = "$UPSTREAM_HEADER_BLOB"
           cp -a "$UPSTREAM_SOURCE_DIR/." upstream/
+          # Apply the already-reviewed Knatum UI overrides to the pinned upstream tree.
+          # Keep the upstream blob checks above against the pristine vendored files.
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
           cp "$UPSTREAM_BUILD_DIR/entrypoint.sh" upstream/entrypoint.sh
           python - <<'PY'
           from pathlib import Path
