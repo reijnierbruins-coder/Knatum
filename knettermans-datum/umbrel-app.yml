@@ -2,7 +2,7 @@ manifestVersion: 1.1
 id: knettermans-datum
 category: bitcoin
 name: Knettermans Datum
-version: "1.1.3.1"
+version: "1.1.3.2"
 tagline: Mine the BLAKE2b chain with Knettermans Datum and a Sia-style ASIC
 description: >-
   ⚙️ Please read the important setup instructions at the bottom of this page.
@@ -149,6 +149,10 @@ path: ""
 defaultUsername: "admin"
 deterministicPassword: true
 releaseNotes: >-
+  Version 1.1.3.2 moves the DATUM image to the Knettermans-owned GHCR package,
+  built from the pinned source snapshot in this repository. Existing app data,
+  configuration paths, ports and app identity are unchanged.
+
   Fixes from independent reviews of the gateway changes. A rig no longer gets
   the same work twice when a quickdiff arrives for a job it hasn't been sent
   yet, which brought its shares back as duplicates. A share the gateway keeps
