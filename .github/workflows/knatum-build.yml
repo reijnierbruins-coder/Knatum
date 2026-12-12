@@ -299,6 +299,7 @@ jobs:
           mkdir -p datum-build-context
           cp -a vendor/datum-build/. datum-build-context/
           cp -a vendor/datum-gateway datum-build-context/datum-gateway
+          python -m pip install --disable-pip-version-check pillow
           python scripts/prepare_datum_build.py datum-build-context "Datum Pictogram.jpg" scripts/patch_datum_source.py
           grep -Fq "COPY datum-gateway/ /src/" datum-build-context/Dockerfile
           ! grep -Fq "github.com/paulscode/" datum-build-context/Dockerfile
@@ -398,7 +399,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
     needs: validate
     # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
     # Pin this browser-test job to the supported Ubuntu 24.04 runner.
