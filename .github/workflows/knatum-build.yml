@@ -22,6 +22,7 @@ on:
       - "knettermans-knatum/**"
       - "knatum-web/**"
       - "scripts/**"
+      - "vendor/**"
       - "umbrel-app-store.yml"
   workflow_dispatch:
     inputs:
@@ -240,12 +241,74 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+  build-datum:
+    permissions:
+      contents: read
+      packages: write
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD'
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assemble DATUM image from vendored build recipe and gateway source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vendor/datum-build/LICENSE
+          test -f vendor/datum-gateway/LICENSE
+          test -f vendor/datum-gateway/src/datum_gateway.c
+          rm -rf datum-build-context
+          mkdir -p datum-build-context
+          cp -a vendor/datum-build/. datum-build-context/
+          cp -a vendor/datum-gateway datum-build-context/datum-gateway
+          python scripts/prepare_datum_build.py datum-build-context "Datum Pictogram.jpg" scripts/patch_datum_source.py
+          grep -Fq "COPY datum-gateway/ /src/" datum-build-context/Dockerfile
+          ! grep -Fq "github.com/paulscode/" datum-build-context/Dockerfile
+          test -f datum-build-context/branding/patch-datum-source.py
+      - name: Read and verify DATUM image version
+        id: datum
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(grep '^version:' knettermans-datum/umbrel-app.yml | cut -d '"' -f2)"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./datum-build-context
+          file: ./datum-build-context/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          build-args: |
+            DATUM_REF=4e05599a615a052b99de61965508530c18c4ac55
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Knettermans DATUM Gateway built from vendored BLAKE2b source
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ steps.datum.outputs.version }}
+      - name: Verify published DATUM image platforms
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${{ github.repository_owner }}/knettermans-datum:${{ github.sha }}"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/knettermans-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knettermans-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knettermans-datum-manifests.txt
   build-web:
     permissions:
       contents: read
       packages: write
     if: github.event.inputs.confirm_release == 'BUILD'
-    needs: [validate, build-knots]
+    needs: [validate, build-knots, build-datum]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
