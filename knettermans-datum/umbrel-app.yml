@@ -134,17 +134,17 @@ description: >-
   Knettermans Datum enforces a 100 TH/s aggregate estimated-hashrate admission cap. New miners are refused when the fleet is at capacity; a newly connected miner that pushes the rolling accepted-share estimate above the cap is disconnected. The first estimate needs a completed share-statistics window, so a new connection can briefly appear before that estimate is available.
 
 developer: Knettermans
-website: https://github.com/reijnierbruins-coder/Knatum
+website: https://github.com/knettermangh/umbrel
 dependencies:
   - knettermans-knots
-repo: https://github.com/reijnierbruins-coder/Knatum
-support: https://github.com/reijnierbruins-coder/Knatum/issues
+repo: https://github.com/knettermangh/umbrel
+support: https://github.com/knettermangh/umbrel/issues
 port: 7159
 # Community stores must supply full URLs for icon and gallery — Umbrel's resolver
 # only auto-prefixes URLs for the official umbrel-app-store.
-icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Datum%20Pictogram.jpg
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
 gallery:
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Datum%20Pictogram.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
 path: ""
 defaultUsername: "admin"
 deterministicPassword: true
@@ -159,7 +159,7 @@ releaseNotes: >-
   refused. A quickdiff share for another job is answered as unknown work rather
   than as a hashing error that reads like a hardware fault.
 submitter: Knettermans
-submission: https://github.com/reijnierbruins-coder/Knatum
+submission: https://github.com/knettermangh/umbrel
 widgets:
   - id: "stats"
     type: "three-stats"
