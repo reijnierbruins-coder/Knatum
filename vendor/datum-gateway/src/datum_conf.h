@@ -3,14 +3,14 @@
  * DATUM Gateway
  * Decentralized Alternative Templates for Universal Mining
  *
- * This file is part of OCEAN's Bitcoin mining decentralization
+ * This file is part of CONVOY's Bitcoin mining decentralization
  * project, DATUM.
  *
- * https://ocean.xyz
+ * https://convoy.xyz
  *
  * ---
  *
- * Copyright (c) 2024-2025 Bitcoin Ocean, LLC & Jason Hughes
+ * Copyright (c) 2024-2026 Bitcoin Ocean, LLC, Jason Hughes, and individual contributors
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -41,9 +41,14 @@
 #define DATUM_MAX_SUBMIT_URL_LEN 512
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <jansson.h>
+
+#include "datum_blocktemplates.h"
+#include "datum_coinbaser.h"
+#include "datum_utils.h"
 
 enum datum_conf_vartype {
 	// NOTE: Keep in sync with datum_conf_var_type_text
@@ -52,6 +57,7 @@ enum datum_conf_vartype {
 	DATUM_CONF_STRING,
 	DATUM_CONF_STRING_ARRAY,
 	DATUM_CONF_USERNAME_MODS,
+	DATUM_CONF_DIFFICULTY,
 };
 
 typedef struct {
@@ -77,6 +83,7 @@ typedef struct {
 
 const T_DATUM_CONFIG_ITEM *datum_config_get_option_info(const char *category, size_t category_len, const char *name, size_t name_len);
 const T_DATUM_CONFIG_ITEM *datum_config_get_option_info2(const char *category, const char *name);
+int datum_config_parse_difficulty(int *out, json_t *item);
 
 struct datum_addr_range {
 	char *addr;
@@ -114,14 +121,22 @@ typedef struct {
 	
 	int stratum_v1_vardiff_min;
 	int stratum_v1_vardiff_client_min;
+	bool stratum_v1_password_difficulty;
 	int stratum_v1_vardiff_target_shares_min;
 	int stratum_v1_vardiff_quickdiff_count;
 	int stratum_v1_vardiff_quickdiff_delta;
 	int stratum_v1_share_stale_seconds;
 	bool stratum_v1_fingerprint_miners;
+	bool stratum_v1_vardiff_below_pool_min;
 	int stratum_v1_idle_timeout_no_subscribe;
 	int stratum_v1_idle_timeout_no_share;
 	int stratum_v1_idle_timeout_max_last_work;
+	int stratum_v1_extranonce2_size;
+	// Address a miner on the LAN should point at, shown on the status page. The
+	// Gateway cannot discover this itself: it runs in a container whose own address
+	// is on a bridge network, and the address its host answers on is not visible
+	// from in there. So whoever does know writes it here.
+	char stratum_v1_advertised_host[128];
 	
 	void *stratum_username_mod;
 	
@@ -130,7 +145,7 @@ typedef struct {
 	char mining_coinbase_tag_secondary[64];
 	char mining_save_submitblocks_dir[256];
 	bool mining_allow_hasher_time_rolling;
-	char mining_pow_algorithm[16];
+	bool mining_abw_verify_all_shares_on_disclosure;
 	int coinbase_unique_id;
 	
 	char api_admin_password[72];
@@ -156,25 +171,56 @@ typedef struct {
 	
 	char datum_pool_host[1024];
 	int datum_pool_port;
+	char datum_pool_migration_host[1024];
+	int datum_pool_migration_port;
+	char datum_pool_migration_pubkey[129];
+	uint64_t datum_pool_migration_deadline_ms;
+	int datum_pool_migration_max_seconds;
 	bool datum_pool_pass_workers;
 	bool datum_pool_pass_full_users;
-	bool datum_always_pay_self;
 	bool datum_pooled_mining_only;
 	char datum_pool_pubkey[1024];
 	int datum_protocol_global_timeout;
 	uint64_t datum_protocol_global_timeout_ms;
 	
-	uint32_t prime_id;
-	unsigned char override_mining_pool_scriptsig[256];
-	int override_mining_pool_scriptsig_len;
-	char override_mining_coinbase_tag_primary[256];
+	uint64_t prime_id;
+	uint8_t override_mining_pool_scriptpubkey[MAX_OUTPUT_SCRIPT_LEN];
+	uint8_t override_mining_pool_scriptpubkey_len;
+	char override_mining_coinbase_tag_primary[MAX_COINBASE_TAG_SPACE + 1];
 	uint64_t override_vardiff_min;
 } global_config_t;
 
 extern global_config_t datum_config;
 
 int datum_read_config(const char *conffile);
+void datum_conf_check_warnings(void);
 void datum_gateway_help(const char *argv0);
 void datum_gateway_example_conf(void);
+
+static inline
+size_t datum_expected_n_global_nonstale_shares(const global_config_t * const cfg) {
+	// NOTE: If we use size_t too early, 32-bit gets capped at a mere 71 MB
+	uint64_t job_stale_seconds;
+	uint64_t c = 0;
+	bool overflow =
+		ckd_add(&job_stale_seconds, cfg->stratum_v1_share_stale_seconds, cfg->bitcoind_work_update_seconds) ||
+		ckd_mul(&c, cfg->stratum_v1_max_clients_per_thread,
+		               cfg->stratum_v1_vardiff_target_shares_min) ||
+		ckd_mul(&c, c, job_stale_seconds) ||
+		ckd_mul(&c, c, 16) ||
+		ckd_add(&c, c, 59);
+	c /= 60;  // seconds per minute
+	overflow |= (c > SIZE_MAX);  // check *after* division
+	
+	// The floor is because stratum.max_clients_per_thread is range checked for an upper
+	// bound and not a lower one, and this is the product of three configured values. A zero
+	// or a negative sizes the table at nothing, and nothing is not a table that merely
+	// overflows quickly: the expand grows it by 25%, 25% of zero is zero, and the gateway
+	// takes a share it then has nowhere to put. Sixteen is also the point below which the
+	// same rounding stops the table growing at all.
+	if (c < 16) c = 16;
+	
+	return overflow ? 0 : (size_t)c;
+}
 
 #endif

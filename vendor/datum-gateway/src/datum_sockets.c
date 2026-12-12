@@ -3,14 +3,14 @@
  * DATUM Gateway
  * Decentralized Alternative Templates for Universal Mining
  *
- * This file is part of OCEAN's Bitcoin mining decentralization
+ * This file is part of CONVOY's Bitcoin mining decentralization
  * project, DATUM.
  *
- * https://ocean.xyz
+ * https://convoy.xyz
  *
  * ---
  *
- * Copyright (c) 2024-2025 Bitcoin Ocean, LLC & Jason Hughes
+ * Copyright (c) 2024-2026 Bitcoin Ocean, LLC, Jason Hughes, and individual contributors
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -264,6 +264,21 @@ void *datum_threadpool_thread(void *arg) {
 						// null terminate the buffer for simplicity
 						// this set of functions is currently only used for stratum v1-like protocols, but can easily be adopted to others.
 						my->client_data[cidx].buffer[my->client_data[cidx].in_buf+n] = 0;
+
+						// A TLS handshake (record type 0x16) on this plain-text port can never become a
+						// valid line. Left alone it sits in the buffer waiting for a newline, so a client
+						// probing for encrypted stratum hangs until its own timeout. MiningRigRentals'
+						// pool checker does exactly that, then runs out of time for its plain-stratum
+						// fallback and reports a healthy pool as failing. Close at once so the probe
+						// fails fast. Stratum lines start with '{', and PROXY v1 with 'P'.
+						if (my->client_data[cidx].in_buf == 0 && (unsigned char)my->client_data[cidx].buffer[0] == 0x16) {
+							DLOG_DEBUG("Thread %03d --- Closing fd %d: TLS handshake on a plain stratum port", my->thread_id, my->client_data[cidx].fd);
+							epoll_ctl(my->epollfd, EPOLL_CTL_DEL, my->client_data[cidx].fd, NULL);
+							close(my->client_data[cidx].fd);
+							if (my->app->closed_client_func) my->app->closed_client_func(&my->client_data[cidx], "TLS handshake on plain stratum port");
+							datum_socket_thread_client_count_decrement(my, cidx, true);
+							continue;
+						}
 						
 						char *start_line = my->client_data[cidx].buffer;
 						char *end_line = strchr(start_line, '\n');
@@ -365,7 +380,7 @@ void *datum_threadpool_thread(void *arg) {
 }
 
 void clean_thread_data(T_DATUM_THREAD_DATA *d, T_DATUM_SOCKET_APP *app) {
-	int i,ret;
+	int i;
 	
 	// clean up clients, just in case
 	for(i=0;i<app->max_clients_thread;i++) {
@@ -384,14 +399,6 @@ void clean_thread_data(T_DATUM_THREAD_DATA *d, T_DATUM_SOCKET_APP *app) {
 	// TODO: dynamic allocation of buffers
 	memset(&d->ev, 0, sizeof(struct epoll_event));
 	memset(d->events, 0, sizeof(struct epoll_event) * MAX_CLIENTS_THREAD*2);
-	
-	// init the mutex
-	ret = pthread_mutex_init(&d->thread_data_lock, NULL);
-	if (ret) {
-		DLOG_FATAL("Could not init mutex for thread data: %s", strerror(ret));
-		panic_from_thread(__LINE__);
-		return;
-	}
 	
 	// fix the app pointer
 	d->app = app;
@@ -435,12 +442,14 @@ int assign_to_thread(T_DATUM_SOCKET_APP *app, int fd) {
 		
 		app->datum_threads[tid].thread_id = tid;
 		app->datum_threads[tid].is_active = true;
+		app->datum_active_threads++;
 		
-		if (pthread_create(&app->datum_threads[i].pthread, NULL, datum_threadpool_thread, &app->datum_threads[i]) != 0) {
+		if (datum_thread_create(&app->datum_threads[i].pthread, datum_threadpool_thread, &app->datum_threads[i]) != 0) {
+			app->datum_active_threads--;
+			app->datum_threads[tid].is_active = false;
 			DLOG_ERROR("Could not start new thread for TID %d", tid);
 			return 0;
 		}
-		app->datum_active_threads++;
 	} else {
 		// active threads are maxed already.  find one with the fewest clients
 		// in general, it should be safe to read the client count without locking, since
@@ -571,7 +580,9 @@ const char *datum_sockets_setup_listen_sock(const int listen_sock, const struct 
 		return "Could not create listening socket";
 	}
 	
-	datum_socket_setoptions(listen_sock);
+	if (!datum_socket_setoptions(listen_sock)) {
+		return "datum_socket_setoptions failed";
+	}
 	
 	static const int reuse = 1;
 	if (setsockopt(listen_sock, SOL_SOCKET, SO_REUSEADDR, (const char*)&reuse, sizeof(reuse)) < 0) {
@@ -764,7 +775,11 @@ void *datum_gateway_listener_thread(void *arg) {
 				}
 				
 				DLOG_DEBUG("Accepted socket to fd %d", conn_sock);
-				datum_socket_setoptions(conn_sock);
+				if (!datum_socket_setoptions(conn_sock)) {
+					DLOG_ERROR("datum_socket_setoptions failed for incoming connection on fd %d", conn_sock);
+					close(conn_sock);
+					continue;
+				}
 				
 				// assign socket to a thread
 				i = assign_to_thread(app, conn_sock);
@@ -780,26 +795,31 @@ void *datum_gateway_listener_thread(void *arg) {
 	return NULL;
 }
 
-void datum_socket_setoptions(int sock) {
-	int opts;
-	int flag = 1;
-	
-	opts = fcntl(sock,F_GETFL);
+bool datum_socket_set_nonblock(const int sock) {
+	int opts = fcntl(sock, F_GETFL);
 	if (opts < 0) {
-		DLOG_FATAL("fcntl(F_GETFL) failed: %s", strerror(errno));
-		panic_from_thread(__LINE__);
+		DLOG_ERROR("fcntl(F_GETFL) failed: %s", strerror(errno));
+		return false;
 	}
-	opts = (opts | O_NONBLOCK);
-	if (fcntl(sock,F_SETFL,opts) < 0) {
-		DLOG_FATAL("fcntl(F_SETFL) failed: %s", strerror(errno));
-		panic_from_thread(__LINE__);
+	opts |= O_NONBLOCK;
+	if (fcntl(sock, F_SETFL, opts) < 0) {
+		DLOG_ERROR("fcntl(F_SETFL) failed: %s", strerror(errno));
+		return false;
 	}
+	return true;
+}
+
+bool datum_socket_setoptions(int sock) {
+	static const int flag = 1;
+	
+	if (!datum_socket_set_nonblock(sock)) return false;
 	
 	// Set the TCP_NODELAY option
-	if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (char *)&flag, sizeof(int)) < 0) {
-		DLOG_FATAL("setsockopt(TCP_NODELAY) failed: %s", strerror(errno));
-		panic_from_thread(__LINE__);
+	if (setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (void *)&flag, sizeof(flag)) < 0) {
+		DLOG_WARN("setsockopt(TCP_NODELAY) failed: %s", strerror(errno));
 	}
+	
+	return true;
 }
 
 int datum_socket_send_string_to_client(T_DATUM_CLIENT_DATA *c, char *s) {

@@ -3,14 +3,14 @@
  * DATUM Gateway
  * Decentralized Alternative Templates for Universal Mining
  *
- * This file is part of OCEAN's Bitcoin mining decentralization
+ * This file is part of CONVOY's Bitcoin mining decentralization
  * project, DATUM.
  *
- * https://ocean.xyz
+ * https://convoy.xyz
  *
  * ---
  *
- * Copyright (c) 2024-2025 Bitcoin Ocean, LLC & Jason Hughes
+ * Copyright (c) 2024-2026 Bitcoin Ocean, LLC, Jason Hughes, and individual contributors
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -36,6 +36,8 @@
 // Custom configurator and help output generator
 
 #include <assert.h>
+#include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -58,6 +60,7 @@ const char *datum_conf_var_type_text[] = {
 	"string",
 	"string_array",
 	"{\"modname\":{\"address\":proportion,...},...}",
+	"difficulty",
 };
 
 const T_DATUM_CONFIG_ITEM datum_config_options[] = {
@@ -93,8 +96,10 @@ const T_DATUM_CONFIG_ITEM datum_config_options[] = {
 		.required = false, .ptr = &datum_config.stratum_v1_max_clients, 				.default_int = 1024 },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "trust_proxy",		.description = "Enable support for the PROXY protocol, trusting up to the specified number of levels deep of proxies (-1 to disable entirely)",
 		.required = false, .ptr = &datum_config.stratum_v1_trust_proxy, 	.default_int = -1 },
-	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "vardiff_min",				.description = "Work difficulty floor",
-		.required = false, .ptr = &datum_config.stratum_v1_vardiff_min, 				.default_int = 16384 },
+	{ .var_type = DATUM_CONF_DIFFICULTY, .category = "stratum", 		.name = "vardiff_min",				.description = "Work difficulty floor (integer or quoted decimal with SI suffix)",
+		.required = false, .ptr = &datum_config.stratum_v1_vardiff_min, 				.default_int = 1024 },
+	{ .var_type = DATUM_CONF_BOOL, 		.category = "stratum", 		.name = "password_difficulty",		.description = "Let a client request its difficulty via the stratum password (d=N or fd=N). Off by default",
+		.required = false, .ptr = &datum_config.stratum_v1_password_difficulty, 		.default_bool = false },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "vardiff_client_min",		.description = "Lowest difficulty a client may request for itself via the stratum password",
 		.required = false, .ptr = &datum_config.stratum_v1_vardiff_client_min, 			.default_int = 1024 },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "vardiff_target_shares_min",.description = "Adjust work difficulty to target this many shares per minute",
@@ -107,12 +112,18 @@ const T_DATUM_CONFIG_ITEM datum_config_options[] = {
 		.required = false, .ptr = &datum_config.stratum_v1_share_stale_seconds, 		.default_int = 120 },
 	{ .var_type = DATUM_CONF_BOOL, 		.category = "stratum", 		.name = "fingerprint_miners",		.description = "Attempt to fingerprint miners for better use of coinbase space",
 		.required = false, .ptr = &datum_config.stratum_v1_fingerprint_miners, 			.default_bool = true },
+	{ .var_type = DATUM_CONF_BOOL, 		.category = "stratum", 		.name = "vardiff_below_pool_min",	.description = "Let each miner's vardiff go below the pool's minimum difficulty. Work stays committed at the pool minimum and only shares meeting it are sent to the pool, so pool credit is unchanged; the miner is just asked for, and accepted locally at, a difficulty that suits its own hashrate",
+		.required = false, .ptr = &datum_config.stratum_v1_vardiff_below_pool_min, 		.default_bool = false },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "idle_timeout_no_subscribe",.description = "Seconds we allow a connection to be idle without seeing a work subscription? (0 disables)",
 		.required = false, .ptr = &datum_config.stratum_v1_idle_timeout_no_subscribe, 	.default_int = 15 },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "idle_timeout_no_shares",	.description = "Seconds we allow a subscribed connection to be idle without seeing at least one accepted share? (0 disables)",
 		.required = false, .ptr = &datum_config.stratum_v1_idle_timeout_no_share, 	.default_int = 7200 },
 	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "idle_timeout_max_last_work",	.description = "Seconds we allow a subscribed connection to be idle since its last accepted share? (0 disables)",
 		.required = false, .ptr = &datum_config.stratum_v1_idle_timeout_max_last_work, 	.default_int = 0 },
+	{ .var_type = DATUM_CONF_INT, 		.category = "stratum", 		.name = "extranonce2_size",			.description = "Bytes of the 12-byte hasher extranonce the miner varies: 8 normally, or 4 for firmware with a 32-bit nonce2 (Obelisk SC1)",
+		.required = false, .ptr = &datum_config.stratum_v1_extranonce2_size, 			.default_int = 8 },
+	{ .var_type = DATUM_CONF_STRING, 	.category = "stratum", 		.name = "advertised_host",			.description = "Hostname or IP a miner should connect to, shown on the status page. Empty means the page uses the address you opened it with",
+		.required = false, .ptr = datum_config.stratum_v1_advertised_host,			.default_string[0] = "", .max_string_len = sizeof(datum_config.stratum_v1_advertised_host) },
 	{ .var_type = DATUM_CONF_USERNAME_MODS, .category = "stratum", .name = "username_modifiers", .description = "Modifiers to redirect some portion of shares to alternate usernames", .required = false, .ptr = &datum_config.stratum_username_mod, },
 	
 	// mining settings
@@ -131,9 +142,9 @@ const T_DATUM_CONFIG_ITEM datum_config_options[] = {
 		.required = false, .ptr = datum_config.mining_save_submitblocks_dir,			.default_string[0] = "", .max_string_len = sizeof(datum_config.mining_save_submitblocks_dir) },
 	{ .var_type = DATUM_CONF_BOOL, 		.category = "mining", 		.name = "allow_hasher_time_rolling",	.description = "Allow hasher time rolling for BLAKE2b jobs",
 		.required = false, .ptr = &datum_config.mining_allow_hasher_time_rolling, 		.default_bool = false },
-	{ .var_type = DATUM_CONF_STRING, 	.category = "mining", 		.name = "pow_algorithm",			.description = "PoW algorithm: auto (follow GBT rules, including !blake2b), blake2b (BLAKE2b / BLAKE2b-sia header v2), or sha256d",
+	{ .var_type = DATUM_CONF_BOOL, 		.category = "mining", 		.name = "abw_verify_all_shares_on_disclosure",	.description = "Retain ABW proofs until key disclosure and alarm if the pool ignored a block",
 		.example_default = true,
-		.required = false, .ptr = datum_config.mining_pow_algorithm,				.default_string[0] = "auto", .max_string_len = sizeof(datum_config.mining_pow_algorithm) },
+		.required = false, .ptr = &datum_config.mining_abw_verify_all_shares_on_disclosure, 	.default_bool = true },
 	
 	// API/dashboard
 	{ .var_type = DATUM_CONF_STRING, 	.category = "api",	 		.name = "admin_password",			.description = "API password for actions/changes (username 'admin'; disabled if blank)",
@@ -180,19 +191,20 @@ const T_DATUM_CONFIG_ITEM datum_config_options[] = {
 	
 	// datum options
 	{ .var_type = DATUM_CONF_STRING, 	.category = "datum", 		.name = "pool_host",					.description = "Remote DATUM server host/ip to use for decentralized pooled mining (set to \"\" to disable pooled mining)",
-		.required = false, .ptr = datum_config.datum_pool_host,			.default_string[0] = "datum-beta1.mine.ocean.xyz", .max_string_len = sizeof(datum_config.datum_pool_host) },
+		.required = false, .ptr = datum_config.datum_pool_host,			.default_string[0] = "datum-beta1.mine.convoy.xyz", .max_string_len = sizeof(datum_config.datum_pool_host) },
 	{ .var_type = DATUM_CONF_INT, 		.category = "datum",		.name = "pool_port",					.description = "Remote DATUM server port",
 		.required = false, .ptr = &datum_config.datum_pool_port, .default_int = 28915 },
 	{ .var_type = DATUM_CONF_STRING, 	.category = "datum", 		.name = "pool_pubkey",					.description = "Public key of the DATUM server for initiating encrypted connection. Get from secure location, or set to empty to auto-fetch.",
-		.required = false, .ptr = datum_config.datum_pool_pubkey,		.default_string[0] = "f21f2f0ef0aa1970468f22bad9bb7f4535146f8e4a8f646bebc93da3d89b1406f40d032f09a417d94dc068055df654937922d2c89522e3e8f6f0e649de473003", .max_string_len = sizeof(datum_config.datum_pool_pubkey) },
+		.required = false, .ptr = datum_config.datum_pool_pubkey,		.default_string[0] = "dbb11fa0c2b5403e4f798fa6071bb97e6079d219598366032fdf2ae01962b13c5e66e2be7d6b008f0b2603f3e6f6fc64768fa786c8129c46d3e30a5867734b62", .max_string_len = sizeof(datum_config.datum_pool_pubkey) },
+	{ .var_type = DATUM_CONF_INT, 		.category = "datum", 		.name = "migration_max_seconds",		.description = "Maximum time to remain away from the configured DATUM server after a server-requested migration (0 disables migration)",
+		.example_default = true,
+		.required = false, .ptr = &datum_config.datum_pool_migration_max_seconds, .default_int = 86400 },
 	{ .var_type = DATUM_CONF_BOOL, 		.category = "datum", 		.name = "pool_pass_workers",			.description = "Pass stratum miner usernames as sub-worker names to the pool (pool_username.miner's username)",
 		.example_default = true,
 		.required = false, .ptr = &datum_config.datum_pool_pass_workers, 		.default_bool = true },
 	{ .var_type = DATUM_CONF_BOOL, 		.category = "datum", 		.name = "pool_pass_full_users",			.description = "Pass stratum miner usernames as raw usernames to the pool (use if putting multiple payout addresses on miners behind this gateway)",
 		.example_default = true,
 		.required = false, .ptr = &datum_config.datum_pool_pass_full_users, 	.default_bool = true },
-	{ .var_type = DATUM_CONF_BOOL, 		.category = "datum", 		.name = "always_pay_self",				.description = "Always include my datum.pool_username payout in my blocks if possible",
-		.required = false, .ptr = &datum_config.datum_always_pay_self, 	.default_bool = true },
 	{ .var_type = DATUM_CONF_BOOL, 		.category = "datum", 		.name = "pooled_mining_only",			.description = "If the DATUM pool server becomes unavailable, terminate miner connections (otherwise, 100% of any blocks you find pay mining.pool_address)",
 		.example_default = true,
 		.required = false, .ptr = &datum_config.datum_pooled_mining_only, 	.default_bool = true },
@@ -258,6 +270,11 @@ void datum_config_set_default(const T_DATUM_CONFIG_ITEM *c) {
 			struct datum_username_mod ** const umods_p = c->ptr;
 			free(*umods_p);
 			*umods_p = NULL;
+			break;
+		}
+		
+		case DATUM_CONF_DIFFICULTY: {
+			*((int *)c->ptr) = c->default_int;
 			break;
 		}
 	}
@@ -362,6 +379,110 @@ struct datum_username_mod *datum_username_mods_find(struct datum_username_mod *u
 	return NULL;
 }
 
+static int datum_config_compare_difficulty(const char *value, const char *end, int exponent, uint64_t boundary) {
+	// Removing the decimal point gives an integer coefficient in units of 10^exponent.
+	// Compare it with the hash boundary rounded to those units (the input's half-unit tolerance).
+	if (exponent > 0) {
+		for (int i = 1; i < exponent && boundary; ++i) boundary /= 10;
+		boundary = boundary / 10 + (boundary % 10 >= 5);
+		if (!boundary) return 1; // The validated input is positive.
+		exponent = 0;
+	}
+	int comparison = 0;
+	while (end > value) {
+		const char digit = *--end;
+		if (digit == '.') continue;
+		const int value_digit = digit - '0';
+		int boundary_digit;
+		if (exponent < 0) {
+			boundary_digit = 0;
+			++exponent; // Consume a virtual trailing zero without multiplying the boundary.
+		} else {
+			boundary_digit = boundary % 10;
+			boundary /= 10;
+		}
+		if (value_digit != boundary_digit) {
+			comparison = value_digit > boundary_digit ? 1 : -1;
+		}
+	}
+	return boundary ? -1 : comparison;
+}
+
+int datum_config_parse_difficulty(int * const out, json_t * const item) {
+	switch (json_typeof(item)) {
+		case JSON_INTEGER: {
+			const json_int_t value = json_integer_value(item);
+			if (value < 1) return -1;
+			if (value <= INT_MAX) {
+				*out = roundDownToPowerOfTwo_64(value);
+				return (*out == value) ? 3 : -1;
+			}
+			const uint64_t hashes = value;
+			const uint64_t minimum = (hashes >> 32) + !!(hashes & UINT32_MAX);
+			const uint64_t max = roundDownToPowerOfTwo_64(INT_MAX);
+			if (minimum > max) return -1;
+			*out = minimum <= 1 ? 1 : roundDownToPowerOfTwo_64(minimum - 1) << 1;
+			return (((uint64_t)*out << 32) > hashes) ? 2 : 1;
+		}
+		case JSON_REAL:
+		case JSON_STRING:
+			break;
+		default:
+			return -1;
+	}
+	
+	const char * const value_str = json_string_value(item);
+	char *end = NULL;
+	int exponent = 0;
+	bitcoin_difficulty_typ requested;
+	if (value_str) {
+		errno = 0;
+		requested = strtold(value_str, &end);
+		if (errno || end == value_str) return -1;
+		
+		int decimal_places = 0;
+		for (const char *p = value_str; p < end; ++p) {
+			if (*p == '.') {
+				if (end - p - 1 > INT_MAX) return -1;
+				decimal_places = (end - p) - 1;
+			} else if (!isdigit((unsigned char)*p)) {
+				// Don't allow explicit exponents, whitespace, sign, etc
+				return -1;
+			}
+		}
+		
+		int decimal_exponent = 0;
+		if (end[0]) {
+			static const char suffixes[] = "KMGTPEZYRQ";
+			const char * const suffix = strchr(suffixes, toupper((unsigned char)end[0]));
+			if (end[1] || !suffix) return -1;
+			decimal_exponent = ((suffix - suffixes) + 1) * 3;
+			requested *= powl(10.0L, decimal_exponent);
+		}
+		exponent = decimal_exponent - decimal_places;
+	} else {
+		requested = json_real_value(item);
+	}
+	
+	if (!isfinite(requested) || requested <= 0) return -1;
+	const uint64_t max = roundDownToPowerOfTwo_64(INT_MAX);
+	// Estimate the next power of two; only the original digits decide which boundary is admissible.
+	const uint64_t minimum = ceill(fminl(requested / datum_pdiff_to_diff(1), max));
+	*out = minimum <= 1 ? 1 : roundDownToPowerOfTwo_64(minimum - 1) << 1;
+	if (!value_str) {
+		if (requested > datum_pdiff_to_diff(max)) return -1;
+		return datum_pdiff_to_diff(*out) > requested ? 2 : 1;
+	}
+	// A positive decimal's half-unit tolerance cannot extend below half its value.
+	if (*out > 1 && datum_config_compare_difficulty(value_str, end, exponent, (uint64_t)(*out / 2) << 32) <= 0) {
+		*out /= 2;
+	} else if (datum_config_compare_difficulty(value_str, end, exponent, (uint64_t)*out << 32) > 0) {
+		if ((uint64_t)*out >= max) return -1;
+		*out *= 2;
+	}
+	return datum_config_compare_difficulty(value_str, end, exponent, (uint64_t)*out << 32) < 0 ? 2 : 1;
+}
+
 int datum_config_parse_value(const T_DATUM_CONFIG_ITEM *c, json_t *item) {
 	switch(c->var_type) {
 		case DATUM_CONF_INT: {
@@ -425,6 +546,25 @@ int datum_config_parse_value(const T_DATUM_CONFIG_ITEM *c, json_t *item) {
 		case DATUM_CONF_USERNAME_MODS: {
 			return datum_config_parse_username_mods(c->ptr, item, true);
 		}
+		
+		case DATUM_CONF_DIFFICULTY: {
+			int * const out = c->ptr;
+			const int result = datum_config_parse_difficulty(out, item);
+			if (result < 0) return result;
+			if (result > 1) {
+				char diffstr[DATUM_FORMAT_DIFFICULTY_OUT_SZ];
+				datum_format_difficulty(diffstr, sizeof(diffstr), datum_pdiff_to_diff(*out));
+				switch (result) {
+					case 2:
+						DLOG_WARN("%s.%s rounded up to %s", c->category, c->name, diffstr);
+						break;
+					case 3:
+						DLOG_WARN("%s.%s is set incorrectly; use \"%s\" instead", c->category, c->name, diffstr);
+						break;
+				}
+			}
+			return 1;
+		}
 	}
 	
 	return -1;
@@ -470,16 +610,16 @@ int datum_read_config(const char *conffile) {
 		// item might be valid
 		j = datum_config_parse_value(&datum_config_options[i], item);
 		if (j == -1) {
-			DLOG_ERROR("Could not parse configuration option %s.%s.  Type should be %s", datum_config_options[i].category, datum_config_options[i].name, datum_conf_var_type_text[datum_config_options[i].var_type]);
+			DLOG_FATAL("Could not parse configuration option %s.%s.  Type should be %s", datum_config_options[i].category, datum_config_options[i].name, datum_conf_var_type_text[datum_config_options[i].var_type]);
 			return -1;
 		} else if (j == -2) {
-			DLOG_ERROR("Configuration option %s.%s exceeds maximum length of %d", datum_config_options[i].category, datum_config_options[i].name, datum_config_options[i].max_string_len - 1);
+			DLOG_FATAL("Configuration option %s.%s exceeds maximum length of %d", datum_config_options[i].category, datum_config_options[i].name, datum_config_options[i].max_string_len - 1);
 			return -1;
 		} else if (j == -3) {
-			DLOG_ERROR("Configuration option %s.%s exceeds maximum list size of %u", datum_config_options[i].category, datum_config_options[i].name, (unsigned int)(DATUM_CONFIG_MAX_ARRAY_ENTRIES - 1));
+			DLOG_FATAL("Configuration option %s.%s exceeds maximum list size of %u", datum_config_options[i].category, datum_config_options[i].name, (unsigned int)(DATUM_CONFIG_MAX_ARRAY_ENTRIES - 1));
 			return -1;
 		} else if (j == -4) {
-			DLOG_ERROR("Configuration option %s.%s cannot include empty strings", datum_config_options[i].category, datum_config_options[i].name);
+			DLOG_FATAL("Configuration option %s.%s cannot include empty strings", datum_config_options[i].category, datum_config_options[i].name);
 			return -1;
 		}
 	}
@@ -511,6 +651,10 @@ int datum_read_config(const char *conffile) {
 	if (datum_config.bitcoind_work_update_seconds > 120) {
 		datum_config.bitcoind_work_update_seconds = 120;
 	}
+	if (datum_config.datum_pool_migration_max_seconds < 0) {
+		DLOG_FATAL("Configuration option datum.migration_max_seconds cannot be negative");
+		return -1;
+	}
 	
 	if (datum_config.bitcoind_rpcuser[0]) {
 		if (!datum_config.bitcoind_rpcpassword[0]) {
@@ -522,19 +666,15 @@ int datum_read_config(const char *conffile) {
 		update_rpc_cookie(&datum_config);
 	} else {
 		const T_DATUM_CONFIG_ITEM *opt;
-		DLOG_ERROR("Either bitcoind.rpcuser (and bitcoind.rpcpassword) or bitcoind.rpccookiefile is required.");
+		DLOG_FATAL("Either bitcoind.rpcuser (and bitcoind.rpcpassword) or bitcoind.rpccookiefile is required.");
 		opt = datum_config_get_option_info2("bitcoind", "rpcuser");
-		DLOG_ERROR("--- Config description for %s.%s: \"%s\"", opt->category, opt->name, opt->description);
+		DLOG_FATAL("--- Config description for %s.%s: \"%s\"", opt->category, opt->name, opt->description);
 		opt = datum_config_get_option_info2("bitcoind", "rpccookiefile");
-		DLOG_ERROR("--- Config description for %s.%s: \"%s\"", opt->category, opt->name, opt->description);
+		DLOG_FATAL("--- Config description for %s.%s: \"%s\"", opt->category, opt->name, opt->description);
 		return 0;
 	}
 	
-#ifndef ENABLE_API
-	if (datum_config.api_listen_port) {
-		DLOG_WARN("API is enabled in configuration, but this build was compiled without API support");
-	}
-#else
+#ifdef ENABLE_API
 	datum_config.api_admin_password_len = strlen(datum_config.api_admin_password);
 	if (datum_config.api_admin_password_len) {
 		static const char hash_tag[] = "DATUM Anti-CSRF Token";
@@ -584,12 +724,6 @@ int datum_read_config(const char *conffile) {
 		return 0;
 	}
 	
-	if (roundDownToPowerOfTwo_64(datum_config.stratum_v1_vardiff_min) != datum_config.stratum_v1_vardiff_min) {
-		const int nv = roundDownToPowerOfTwo_64(datum_config.stratum_v1_vardiff_min);
-		DLOG_WARN("stratum.vardiff_min MUST be a power of two. adjusting from %d to %d", datum_config.stratum_v1_vardiff_min, nv);
-		datum_config.stratum_v1_vardiff_min = nv;
-	}
-	
 	if (datum_config.stratum_v1_vardiff_min < 1) {
 		DLOG_FATAL("Stratum server stratum.vardiff_min must be at least 1 (suggest at least 1024, but more likely 32768)");
 		return 0;
@@ -624,6 +758,27 @@ int datum_read_config(const char *conffile) {
 		return 0;
 	}
 	
+	// The hasher extranonce is a fixed 12 bytes and the session id needs 4 of them, so
+	// these are the only two splits that leave the session id whole. Rejected at
+	// startup rather than clamped: a gateway quietly serving a different split than
+	// the operator configured is how a whole farm ends up rejected H-not-zero.
+	if (datum_config.stratum_v1_extranonce2_size != 8 && datum_config.stratum_v1_extranonce2_size != 4) {
+		DLOG_FATAL("Stratum server stratum.extranonce2_size must be 8 or 4 (suggest 8)");
+		return 0;
+	}
+	
+	// This string is rendered into the status page, so it is restricted to what a
+	// hostname or an IP literal can contain rather than escaped on the way out.
+	// Refused rather than ignored: it is set by whatever configured this Gateway,
+	// and silently dropping it would leave the page quietly showing something else.
+	for (const char *p = datum_config.stratum_v1_advertised_host; *p; ++p) {
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+		      (*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == ':')) {
+			DLOG_FATAL("Stratum server stratum.advertised_host may contain only letters, digits, '.', '-' and ':'");
+			return 0;
+		}
+	}
+	
 	if (datum_config.datum_protocol_global_timeout < (datum_config.bitcoind_work_update_seconds+5)) {
 		DLOG_FATAL("DATUM protocol global timeout must be at least the work update interval plus 5 seconds.");
 		return 0;
@@ -641,6 +796,20 @@ int datum_read_config(const char *conffile) {
 	strcpy(datum_config.override_mining_coinbase_tag_primary, datum_config.mining_coinbase_tag_primary);
 	
 	return 1;
+}
+
+void datum_conf_check_warnings(void) {
+#ifndef ENABLE_API
+	if (datum_config.api_listen_port) {
+		DLOG_WARN("API is enabled in configuration, but this build was compiled without API support");
+	}
+#endif
+	
+	if (roundDownToPowerOfTwo_64(datum_config.stratum_v1_vardiff_min) != datum_config.stratum_v1_vardiff_min) {
+		const int nv = roundDownToPowerOfTwo_64(datum_config.stratum_v1_vardiff_min);
+		DLOG_WARN("stratum.vardiff_min MUST be a power of two. adjusting from %d to %d", datum_config.stratum_v1_vardiff_min, nv);
+		datum_config.stratum_v1_vardiff_min = nv;
+	}
 }
 
 void datum_gateway_help(const char * const argv0) {
@@ -683,6 +852,13 @@ void datum_gateway_help(const char * const argv0) {
 				
 				case DATUM_CONF_STRING: {
 					printf(", default: \"%s\")\n", opt->default_string[0]);
+					break;
+				}
+				
+				case DATUM_CONF_DIFFICULTY: {
+					char difficulty[DATUM_FORMAT_DIFFICULTY_OUT_SZ];
+					datum_format_difficulty(difficulty, sizeof(difficulty), datum_pdiff_to_diff(opt->default_int));
+					printf(", default: \"%s\")\n", difficulty);
 					break;
 				}
 				
@@ -744,6 +920,13 @@ void datum_gateway_example_conf(void) {
 				
 				case DATUM_CONF_USERNAME_MODS: {
 					puts("{}");
+					break;
+				}
+				
+				case DATUM_CONF_DIFFICULTY: {
+					char difficulty[DATUM_FORMAT_DIFFICULTY_OUT_SZ];
+					datum_format_difficulty(difficulty, sizeof(difficulty), datum_pdiff_to_diff(opt->default_int));
+					printf("\"%s\"", difficulty);
 					break;
 				}
 			}

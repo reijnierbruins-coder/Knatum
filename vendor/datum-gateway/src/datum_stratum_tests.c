@@ -3,14 +3,14 @@
  * DATUM Gateway
  * Decentralized Alternative Templates for Universal Mining
  *
- * This file is part of OCEAN's Bitcoin mining decentralization
+ * This file is part of CONVOY's Bitcoin mining decentralization
  * project, DATUM.
  *
- * https://ocean.xyz
+ * https://convoy.xyz
  *
  * ---
  *
- * Copyright (c) 2025 Bitcoin Ocean, LLC & Luke Dashjr
+ * Copyright (c) 2025-2026 Bitcoin Ocean, LLC, Luke Dashjr, and individual contributors
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -34,14 +34,17 @@
  */
 
 #include <assert.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "datum_conf.h"
+#include "datum_api.h"
 #include "datum_jsonrpc.h"
 #include "datum_pow.h"
 #include "datum_protocol.h"
-#include "datum_queue.h"
-#include "datum_api.h"
+#include "datum_protocol_internal.h"
+#include <jansson.h>
 #include "datum_stratum.h"
 #include "datum_stratum_dupes.h"
 #include "datum_utils.h"
@@ -49,681 +52,879 @@
 void stratum_calculate_merkle_branches(T_DATUM_STRATUM_JOB *s);
 void stratum_update_vardiff(T_DATUM_CLIENT_DATA *c, bool no_quick);
 int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj);
-int datum_protocol_share_response(int len, unsigned char *data);
-int datum_protocol_pow(void *arg);
-int datum_stratum_coinbase_fit_to_template(int max_sz, int fixed_bytes, T_DATUM_STRATUM_JOB *s);
-extern DATUM_QUEUE pow_queue;
-extern unsigned char datum_protocol_next_job_idx;
-extern T_DATUM_PROTOCOL_JOB datum_jobs[MAX_DATUM_PROTOCOL_JOBS];
+bool stratum_job_coinbaser_ready(T_DATUM_STRATUM_THREADPOOL_DATA *sdata, T_DATUM_STRATUM_JOB *job);
 
-static void datum_gbt_header_fields_tests(void) {
-       T_DATUM_TEMPLATE_DATA tdata;
-       json_error_t error;
-       json_t *gbt;
-       const bool saved_allow_time_rolling = datum_config.mining_allow_hasher_time_rolling;
-       datum_config.mining_allow_hasher_time_rolling = false;
-
-       memset(&tdata, 0xff, sizeof(tdata));
-       gbt = json_object();
-       datum_test(gbt != NULL);
-       datum_test(!datum_gbt_parse_header_fields(gbt, &tdata));
-       datum_test(tdata.header_version == 0);
-       datum_test(tdata.header_transaction_count == 0);
-       datum_test(tdata.header_flags == 0);
-       datum_test(tdata.header_time_offset == 0);
-       datum_test(tdata.xor_key_mask_clear_bits == 0);
-       json_decref(gbt);
-
-       gbt = json_pack("{s:i}", "header_version", 0);
-       datum_test(gbt != NULL);
-       datum_test(!datum_gbt_parse_header_fields(gbt, &tdata));
-       json_decref(gbt);
-
-       gbt = json_loads(
-               "{\"powalgorithm\":\"blake2b\",\"transaction_count\":\"ignored\","
-               "\"h1_flags\":999,\"time_offset\":-1,"
-               "\"xor_key_mask_clear_bits\":999,\"xor_key\":\"not-a-secret\","
-               "\"merge_mining_rhs\":false}", 0, &error);
-       datum_test(gbt != NULL);
-       memset(&tdata, 0, sizeof(tdata));
-       datum_test(datum_gbt_parse_header_fields(gbt, &tdata));
-       datum_test(tdata.header_version == 2);
-       datum_test(tdata.header_transaction_count == 0);
-       datum_test(tdata.header_flags == 0);
-       datum_test(tdata.header_time_offset == 0);
-       datum_test(tdata.xor_key_mask_clear_bits == 0);
-       for(size_t i=0;i<sizeof(tdata.xor_key);i++) datum_test(tdata.xor_key[i] == 0);
-       for(size_t i=0;i<sizeof(tdata.merge_mining_rhs);i++) {
-               datum_test(tdata.merge_mining_rhs[i] == 0);
-       }
-
-       datum_config.mining_allow_hasher_time_rolling = true;
-       datum_test(datum_gbt_parse_header_fields(gbt, &tdata));
-       datum_test(tdata.header_flags == DATUM_BLAKE2B_USE_TIME_OFFSET);
-       datum_config.mining_allow_hasher_time_rolling = false;
-
-       json_object_set_new(gbt, "powalgorithm", json_string("unsupported"));
-       datum_test(!datum_gbt_parse_header_fields(gbt, &tdata));
-       json_object_set_new(gbt, "powalgorithm", json_integer(2));
-       datum_test(!datum_gbt_parse_header_fields(gbt, &tdata));
-       json_decref(gbt);
-
-       gbt = json_loads("{\"powalgorithm\":\"sha256d\"}", 0, &error);
-       datum_test(gbt != NULL);
-       memset(&tdata, 0xff, sizeof(tdata));
-       datum_test(datum_gbt_parse_header_fields(gbt, &tdata));
-       datum_test(tdata.header_version == 0);
-       json_decref(gbt);
-
-       gbt = json_loads("{\"powalgorithm\":\"sha256d\",\"header_version\":2}", 0, &error);
-       datum_test(gbt != NULL);
-       datum_test(!datum_gbt_parse_header_fields(gbt, &tdata));
-       json_decref(gbt);
-
-       gbt = json_loads("{\"header_version\":2}", 0, &error);
-       datum_test(gbt != NULL);
-       datum_test(datum_gbt_parse_header_fields(gbt, &tdata));
-       datum_test(tdata.header_version == 2);
-       json_decref(gbt);
-       datum_config.mining_allow_hasher_time_rolling = saved_allow_time_rolling;
-}
-
-static void datum_gbt_rules_blake2b_tests(void) {
-       json_error_t error;
-       json_t *gbt;
-       char saved_pow[sizeof(datum_config.mining_pow_algorithm)];
-
-       memcpy(saved_pow, datum_config.mining_pow_algorithm, sizeof(saved_pow));
-
-       strcpy(datum_config.mining_pow_algorithm, "auto");
-       datum_test(datum_gbt_advertise_blake2b());
-       strcpy(datum_config.mining_pow_algorithm, "blake2b");
-       datum_test(datum_gbt_advertise_blake2b());
-       strcpy(datum_config.mining_pow_algorithm, "sha256d");
-       datum_test(!datum_gbt_advertise_blake2b());
-
-       gbt = json_loads("{\"rules\":[\"segwit\"]}", 0, &error);
-       datum_test(gbt != NULL);
-       datum_test(!datum_gbt_rules_want_blake2b(gbt));
-       json_decref(gbt);
-
-       gbt = json_loads("{\"rules\":[\"segwit\",\"!blake2b\"]}", 0, &error);
-       datum_test(gbt != NULL);
-       datum_test(datum_gbt_rules_want_blake2b(gbt));
-       json_decref(gbt);
-
-       gbt = json_loads("{\"rules\":[\"blake2b\",\"segwit\"]}", 0, &error);
-       datum_test(gbt != NULL);
-       datum_test(datum_gbt_rules_want_blake2b(gbt));
-       json_decref(gbt);
-
-       datum_test(!datum_gbt_rules_want_blake2b(NULL));
-       gbt = json_object();
-       datum_test(gbt != NULL);
-       datum_test(!datum_gbt_rules_want_blake2b(gbt));
-       json_decref(gbt);
-
-       memcpy(datum_config.mining_pow_algorithm, saved_pow, sizeof(saved_pow));
-}
-
-static void datum_blake2b_coinbase_limit_tests(void) {
-       T_DATUM_TEMPLATE_DATA tdata;
-       T_DATUM_STRATUM_JOB job;
-
-       memset(&tdata, 0, sizeof(tdata));
-       memset(&job, 0, sizeof(job));
-       job.block_template = &tdata;
-       tdata.sizelimit = 85 + 36 + 950;
-       tdata.weightlimit = 4000000;
-
-       /* SHA256d (80-byte header) keeps the original leftover size. */
-       datum_test(datum_stratum_coinbase_fit_to_template(1000, 0, &job) == 950);
-
-       /* Header v2 is 84 bytes larger; shrink the coinbase leftover by that. */
-       tdata.header_version = 2;
-       datum_test(datum_stratum_coinbase_fit_to_template(1000, 0, &job) == 866);
-}
+extern uint64_t stratum_latest_empty_complete_count;
+extern bool stratum_latest_empty_ready_for_full;
+extern uint64_t stratum_latest_empty_job_index;
+extern uint64_t stratum_latest_empty_sent_count;
+int client_mining_subscribe(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj);
 
 static void datum_blake2b_refresh_time_offset_tests(void) {
-       T_DATUM_TEMPLATE_DATA tdata;
-       T_DATUM_STRATUM_JOB job;
-
-       /* The wire time is curtime less the offset when the flag is set. */
-       memset(&tdata, 0, sizeof(tdata));
-       memset(&job, 0, sizeof(job));
-       job.block_template = &tdata;
-       tdata.header_version = 2;
-       tdata.curtime = 2000000000;
-       tdata.header_flags = DATUM_BLAKE2B_USE_TIME_OFFSET;
-       tdata.header_time_offset = 600;
-       datum_stratum_job_refresh_blake2b(&job);
-       datum_test(job.blake2b_time_on_wire == 1999999400u);
-       datum_test(tdata.header_flags == DATUM_BLAKE2B_USE_TIME_OFFSET);
-       datum_test(tdata.header_time_offset == 600);
-
-       /* An offset larger than curtime wraps, as consensus does; nothing is cleared. */
-       tdata.curtime = 599;
-       datum_stratum_job_refresh_blake2b(&job);
-       datum_test(job.blake2b_time_on_wire == 4294967295u);
-       datum_test(tdata.header_flags == DATUM_BLAKE2B_USE_TIME_OFFSET);
-       datum_test(tdata.header_time_offset == 600);
-
-       /* Without the flag the offset is ignored and curtime goes on the wire as is. */
-       tdata.curtime = 2000000000;
-       tdata.header_flags = 0;
-       datum_stratum_job_refresh_blake2b(&job);
-       datum_test(job.blake2b_time_on_wire == 2000000000u);
-       datum_test(tdata.header_time_offset == 600);
-
-       /* A curtime that does not fit the wire field is the one way the helper
-        * can fail. The header must then not claim an offset it did not apply:
-        * the flag and the offset are cleared on the template so the
-        * commitment, the notify and the DATUM submission agree. */
-       tdata.curtime = (uint64_t)UINT32_MAX + 1;
-       tdata.header_flags = DATUM_BLAKE2B_USE_TIME_OFFSET;
-       tdata.header_time_offset = 600;
-       datum_stratum_job_refresh_blake2b(&job);
-       datum_test(job.blake2b_time_on_wire == (uint32_t)tdata.curtime);
-       datum_test(tdata.header_flags == 0);
-       datum_test(tdata.header_time_offset == 0);
+	T_DATUM_TEMPLATE_DATA tdata;
+	T_DATUM_STRATUM_JOB job;
+	
+	/* A job snapshots whether miners may submit a time offset. */
+	memset(&tdata, 0, sizeof(tdata));
+	memset(&job, 0, sizeof(job));
+	job.block_template = &tdata;
+	tdata.curtime = 2000000000;
+	job.blake2b_flags = DATUM_BLAKE2B_USE_TIME_OFFSET;
+	datum_stratum_job_refresh_blake2b(&job);
+	datum_test(job.blake2b_time_on_wire == 2000000000u);
+	datum_test(job.blake2b_flags == DATUM_BLAKE2B_USE_TIME_OFFSET);
+	
+	/* Without the flag the offset is ignored and curtime goes on the wire as is. */
+	tdata.curtime = 2000000000;
+	job.blake2b_flags = 0;
+	datum_stratum_job_refresh_blake2b(&job);
+	datum_test(job.blake2b_time_on_wire == 2000000000u);
+	
+	/* An unrepresentable base time clears the interpretation flag. */
+	tdata.curtime = (uint64_t)UINT32_MAX + 1;
+	job.blake2b_flags = DATUM_BLAKE2B_USE_TIME_OFFSET;
+	datum_stratum_job_refresh_blake2b(&job);
+	datum_test(job.blake2b_time_on_wire == (uint32_t)tdata.curtime);
+	datum_test(job.blake2b_flags == 0);
 }
 
 static void datum_blake2b_client_pot_commitment_tests(void) {
-       T_DATUM_TEMPLATE_DATA tdata;
-       T_DATUM_STRATUM_JOB job;
-       unsigned char c_ff[32], c_pot[32], c_from_txn[32];
-       unsigned char sia_ff[39], sia_pot[39];
-       unsigned char cb_txn[64];
-       size_t cb_len;
+	T_DATUM_TEMPLATE_DATA tdata;
+	T_DATUM_STRATUM_JOB job;
+	unsigned char c_ff[32], c_pot[32], c_variant[32], c_subsidy[32], c_local[32];
+	unsigned char c_from_txn[32];
+	unsigned char ff[39], pot[39];
+	unsigned char cb_txn[64];
+	size_t cb_len;
+	
+	memset(&tdata, 0, sizeof(tdata));
+	memset(&job, 0, sizeof(job));
+	tdata.version = 0x20000000;
+	tdata.height = 12345;
+	tdata.bits_uint = 0x1d00ffff;
+	tdata.abw_enabled = true;
+	tdata.abw_assignment_id = 1;
+	datum_test(datum_blake2b_xor_key_hash(
+		tdata.xor_key_hash, (const unsigned char[16]){0}));
+	job.block_template = &tdata;
+	job.is_datum_job = true;
+	job.blake2b_time_on_wire = 1000;
+	job.coinbase[0].coinb1_len = 20;
+	job.coinbase[0].coinb2_len = 8;
+	memset(job.coinbase[0].coinb1_bin, 0x11, 20);
+	memset(job.coinbase[0].coinb2_bin, 0x22, 8);
+	job.coinbase[0].coinb1_bin[4] = 0xFF;
+	job.coinbase[COINBASE_TYPE_YUGE] = job.coinbase[0];
+	job.coinbase[COINBASE_TYPE_YUGE].coinb2_bin[0] ^= 0x55;
+	job.subsidy_only_coinbase = job.coinbase[0];
+	job.subsidy_only_coinbase.coinb2_bin[0] ^= 0xaa;
+	job.target_pot_index = 4;
+	tdata.txn_count = 1;
+	
+	datum_test(datum_stratum_job_blake2b_commitment(&job, &job.coinbase[0], false, 0xFF, c_ff, ff));
+	datum_test(datum_stratum_job_blake2b_commitment(&job, &job.coinbase[0], false, 14, c_pot, pot));
+	datum_test(memcmp(c_ff, c_pot, 32) != 0);
+	datum_test(memcmp(ff, pot, 39) != 0);
+	datum_test(datum_stratum_job_blake2b_commitment(&job, &job.coinbase[COINBASE_TYPE_YUGE], false, 14, c_variant, NULL));
+	datum_test(datum_stratum_job_blake2b_commitment(&job, &job.subsidy_only_coinbase, true, 14, c_subsidy, NULL));
+	datum_test(memcmp(c_variant, c_pot, 32) != 0);
+	datum_test(memcmp(c_subsidy, c_pot, 32) != 0);
+	
+	cb_len = (size_t)job.coinbase[0].coinb1_len + 12 + (size_t)job.coinbase[0].coinb2_len;
+	memcpy(cb_txn, job.coinbase[0].coinb1_bin, job.coinbase[0].coinb1_len);
+	memset(cb_txn + job.coinbase[0].coinb1_len, 0, 12);
+	memcpy(cb_txn + job.coinbase[0].coinb1_len + 12, job.coinbase[0].coinb2_bin, job.coinbase[0].coinb2_len);
+	cb_txn[job.target_pot_index] = 14;
+	datum_test(datum_stratum_job_blake2b_commitment_from_txn(
+		&job, cb_txn, cb_len, 14, false, c_from_txn));
+	datum_test(!memcmp(c_from_txn, c_pot, 32));
+	
+	cb_len = (size_t)job.subsidy_only_coinbase.coinb1_len + 12 +
+		(size_t)job.subsidy_only_coinbase.coinb2_len;
+	memcpy(cb_txn, job.subsidy_only_coinbase.coinb1_bin,
+		job.subsidy_only_coinbase.coinb1_len);
+	memset(cb_txn + job.subsidy_only_coinbase.coinb1_len, 0, 12);
+	memcpy(cb_txn + job.subsidy_only_coinbase.coinb1_len + 12,
+		job.subsidy_only_coinbase.coinb2_bin,
+		job.subsidy_only_coinbase.coinb2_len);
+	cb_txn[job.target_pot_index] = 14;
+	datum_test(datum_stratum_job_blake2b_commitment_from_txn(
+		&job, cb_txn, cb_len, 14, true, c_from_txn));
+	datum_test(!memcmp(c_from_txn, c_subsidy, 32));
+	
+	// Work without an assignment commits to the null XOR key.
+	tdata.abw_enabled = false;
+	tdata.abw_assignment_id = 0;
+	job.is_datum_job = false;
+	datum_test(datum_stratum_job_blake2b_commitment(
+		&job, &job.coinbase[0], false, 14, c_local, NULL));
+	datum_test(memcmp(c_local, c_pot, sizeof(c_local)) != 0);
+	
+	// Pooled work can also operate without ABW.
+	job.is_datum_job = true;
+	datum_test(datum_stratum_job_blake2b_commitment(
+		&job, &job.coinbase[0], false, 14, c_local, NULL));
+}
 
-       memset(&tdata, 0, sizeof(tdata));
-       memset(&job, 0, sizeof(job));
-       tdata.header_version = 2;
-       tdata.version = 0x20000000;
-       tdata.height = 12345;
-       tdata.bits_uint = 0x1d00ffff;
-       job.block_template = &tdata;
-       job.blake2b_time_on_wire = 1000;
-       job.coinbase[0].coinb1_len = 20;
-       job.coinbase[0].coinb2_len = 8;
-       memset(job.coinbase[0].coinb1_bin, 0x11, 20);
-       memset(job.coinbase[0].coinb2_bin, 0x22, 8);
-       job.coinbase[0].coinb1_bin[4] = 0xFF;
-       job.target_pot_index = 4;
+static void datum_blake2b_unmasked_block_tests(void) {
+	T_DATUM_STRATUM_JOB job = {0};
+	T_DATUM_TEMPLATE_DATA block_template = {0};
+	unsigned char hash[32] = {0};
+	
+	job.block_template = &block_template;
+	memset(job.block_target, 0xff, sizeof(job.block_target));
+	datum_test(datum_stratum_share_is_unmasked_block(&job, hash));
+	job.is_datum_job = true;
+	datum_test(datum_stratum_share_is_unmasked_block(&job, hash));
+	block_template.abw_enabled = true;
+	datum_test(!datum_stratum_share_is_unmasked_block(&job, hash));
+}
 
-       datum_test(datum_stratum_job_blake2b_commitment(&job, 0xFF, c_ff, sia_ff));
-       datum_test(datum_stratum_job_blake2b_commitment(&job, 14, c_pot, sia_pot));
-       datum_test(memcmp(c_ff, c_pot, 32) != 0);
-       datum_test(memcmp(sia_ff, sia_pot, 39) != 0);
+static void datum_blake2b_h_not_zero_tests(void) {
+	T_DATUM_CLIENT_DATA client = {0};
+	T_DATUM_MINER_DATA miner = {
+		.subscribed = true,
+	};
+	T_DATUM_STRATUM_JOB job = {0};
+	T_DATUM_TEMPLATE_DATA tdata = {0};
+	T_DATUM_STRATUM_JOB *saved_job = global_cur_stratum_jobs[0];
+	char submit[] =
+		"{\"id\":7,\"method\":\"mining.submit\",\"params\":["
+		"\"miner\",\"0000000000c0de00\",\"0000000000000000\","
+		"\"00000000\",\"00000000\"]}";
+	static const char expected[] =
+		"{\"error\":[23,\"H-not-zero\",null],\"id\":7,\"result\":null}\n";
+	
+	client.app_client_data = &miner;
+	job.block_template = &tdata;
+	job.target_pot_index = 0;
+	job.coinbase[0].coinb1_len = 2;
+	job.coinbase[0].coinb1_bin[0] = job.coinbase[0].coinb1_bin[1] = 0xff;
+	tdata.abw_enabled = true;
+	tdata.abw_assignment_id = 1;
+	datum_test(datum_blake2b_xor_key_hash(tdata.xor_key_hash,
+		(const unsigned char[16]){0}));
+	strcpy(job.job_id, "0000000000c0de00");
+	miner.stratum_job_diffs[0] = 1;
+	global_cur_stratum_jobs[0] = &job;
+	
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, submit) == 0);
+	datum_test(miner.share_count_rejected == 1);
+	datum_test(client.out_buf == (int)strlen(expected));
+	datum_test(!memcmp(client.w_buffer, expected, strlen(expected)));
+	
+	global_cur_stratum_jobs[0] = saved_job;
+}
 
-       cb_len = (size_t)job.coinbase[0].coinb1_len + 12 + (size_t)job.coinbase[0].coinb2_len;
-       memcpy(cb_txn, job.coinbase[0].coinb1_bin, job.coinbase[0].coinb1_len);
-       memset(cb_txn + job.coinbase[0].coinb1_len, 0, 12);
-       memcpy(cb_txn + job.coinbase[0].coinb1_len + 12, job.coinbase[0].coinb2_bin, job.coinbase[0].coinb2_len);
-       cb_txn[job.target_pot_index] = 14;
-       datum_test(datum_stratum_job_blake2b_commitment_from_txn(&job, cb_txn, cb_len, c_from_txn));
-       datum_test(!memcmp(c_from_txn, c_pot, 32));
+// A share that reaches the H-not-zero gate and passes it stops one check later, at
+// time-too-old, because the job below sets mintime above the time on its wire. That is
+// far enough to tell "the gateway rebuilt the root the miner hashed" from "it didn't",
+// and it keeps the test clear of block submission and of the threadpool state the
+// checks after it read.
+static const char datum_blake2b_share_passed_gate[] =
+	"{\"error\":[21,\"time-too-old\",null],\"id\":7,\"result\":null}\n";
+static const char datum_blake2b_share_h_not_zero[] =
+	"{\"error\":[23,\"H-not-zero\",null],\"id\":7,\"result\":null}\n";
+
+static void datum_blake2b_extranonce2_job(T_DATUM_STRATUM_JOB *job, T_DATUM_TEMPLATE_DATA *tdata) {
+	memset(job, 0, sizeof(*job));
+	memset(tdata, 0, sizeof(*tdata));
+	job->block_template = tdata;
+	job->target_pot_index = 0;
+	// Two bytes: submit refuses a coinbase slot with coinb1_len < 2 as never generated.
+	job->coinbase[0].coinb1_len = 2;
+	job->coinbase[0].coinb1_bin[0] = job->coinbase[0].coinb1_bin[1] = 0xff;
+	tdata->abw_enabled = true;
+	tdata->abw_assignment_id = 1;
+	tdata->mintime = 1;
+	datum_test(datum_blake2b_xor_key_hash(tdata->xor_key_hash,
+		(const unsigned char[16]){0}));
+	strcpy(job->job_id, "0000000000c0de00");
+}
+
+static void datum_blake2b_extranonce2_submit(T_DATUM_CLIENT_DATA *client,
+	const char *extranonce2, const char *nonce, const char *expected) {
+	char submit[256];
+	snprintf(submit, sizeof(submit),
+		"{\"id\":7,\"method\":\"mining.submit\",\"params\":["
+		"\"miner\",\"0000000000c0de00\",\"%s\",\"0000000000000000\",\"%s\"]}",
+		extranonce2, nonce);
+	client->out_buf = 0;
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(client, submit) == 0);
+	datum_test(client->out_buf == (int)strlen(expected));
+	datum_test(!memcmp(client->w_buffer, expected, strlen(expected)));
+}
+
+// Firmware like the Obelisk SC1 Gen 2 runs a 32-bit nonce2 inside the 8-byte
+// extranonce2 this dialect negotiates. It hashes its work root over the value
+// zero-padded to 8 bytes, but hex-encodes 8 bytes out of a 4-byte variable, so the high
+// 4 bytes on the wire are stack garbage. Read literally they rebuild a different root
+// and every share comes back H-not-zero.
+//
+// Every share here submits the same extranonce2, "deadbeefcafef00d". They differ only
+// in which reading of it their nonce was mined against, which is what makes them able
+// to tell the two readings apart. Each nonce was found by searching for a BLAKE2b work
+// hash with four leading zero bytes against this exact job - roughly 2^32 hashes. To
+// regenerate one: build the work root with datum_blake2b_work_root() over the reading
+// you want, then search nonce8 through datum_blake2b_build_work_header() and
+// datum_blake2b_pow_hash_le() until upk_u32le(share_hash, 28) is zero. The job's
+// commitment is b22b63cee7e3bfea12fc2b846246a971406b3a2d7c4b747bb6a9b1683e1ff891.
+static void datum_blake2b_extranonce2_zero_extend_tests(void) {
+	// mined against extranonce 00000000 deadbeef 00000000 - the zero-extended reading
+	static const char nonce_32bit[] = "abbcc51400000007";
+	// mined against extranonce 00000000 deadbeef cafef00d - all 8 bytes meant
+	static const char nonce_64bit[] = "ebf7861400000009";
+	T_DATUM_CLIENT_DATA client = {0};
+	T_DATUM_MINER_DATA miner = {0};
+	T_DATUM_STRATUM_JOB job;
+	T_DATUM_TEMPLATE_DATA tdata;
+	T_DATUM_STRATUM_JOB * const saved_job = global_cur_stratum_jobs[0];
+
+	datum_blake2b_extranonce2_job(&job, &tdata);
+	client.app_client_data = &miner;
+	miner.subscribed = true;
+	miner.stratum_job_diffs[0] = 1;
+	global_cur_stratum_jobs[0] = &job;
+
+	// The SC1 case: the share only reconstructs once the high 4 bytes are zeroed.
+	// Before the fallback existed this was the H-not-zero frame.
+	datum_blake2b_extranonce2_submit(&client, "deadbeefcafef00d", nonce_32bit,
+		datum_blake2b_share_passed_gate);
+	datum_test(miner.extranonce2_zero_extended_shares == 1);
+	datum_test(!miner.extranonce2_64bit);
+
+	// and it keeps working, rather than being a one-off rescue.
+	datum_blake2b_extranonce2_submit(&client, "deadbeefcafef00d", nonce_32bit,
+		datum_blake2b_share_passed_gate);
+	datum_test(miner.extranonce2_zero_extended_shares == 2);
+
+	// A miner that sends the same value with the high bytes already zero is the same
+	// share, so it passes as submitted and costs no second hash. It is also no evidence
+	// either way about how wide its nonce2 is, so nothing is latched.
+	datum_blake2b_extranonce2_submit(&client, "deadbeef00000000", nonce_32bit,
+		datum_blake2b_share_passed_gate);
+	datum_test(miner.extranonce2_zero_extended_shares == 2);
+	datum_test(!miner.extranonce2_64bit);
+	
+	// A quickdiff (Q) share for a job other than its quickdiff notify's is hashed first, so a
+	// block in it would still be submitted, and only then refused as unknown work. The same
+	// share for the bound job passes the gate as usual.
+	{
+		static const char unknown_work[] =
+			"{\"error\":[20,\"unknown-work\",null],\"id\":7,\"result\":null}\n";
+		char submit[256];
+		snprintf(submit, sizeof(submit),
+			"{\"id\":7,\"method\":\"mining.submit\",\"params\":["
+			"\"miner\",\"Q0000000000c0de00\",\"%s\",\"0000000000000000\",\"%s\"]}",
+			"deadbeef00000000", nonce_32bit);
+		miner.quickdiff_value = 1;
+		miner.quickdiff_commit_value = 0;
+		miner.quickdiff_job_index = 5;
+		client.out_buf = 0;
+		datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, submit) == 0);
+		datum_test(client.out_buf == (int)strlen(unknown_work));
+		datum_test(!memcmp(client.w_buffer, unknown_work, strlen(unknown_work)));
+		datum_test(miner.last_reject_reason == DATUM_SHARE_REJECT_UNKNOWN_JOB);
+		miner.quickdiff_job_index = 0;
+		client.out_buf = 0;
+		datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, submit) == 0);
+		datum_test(client.out_buf == (int)strlen(datum_blake2b_share_passed_gate));
+		datum_test(!memcmp(client.w_buffer, datum_blake2b_share_passed_gate, strlen(datum_blake2b_share_passed_gate)));
+		
+		// An unbound Q share is rebuilt with the latest quickdiff commitment, which need not
+		// be the one the miner hashed. When it does not rebuild, it is still unknown work,
+		// not H-not-zero, and the zero-extended retry is neither tried nor counted.
+		snprintf(submit, sizeof(submit),
+			"{\"id\":7,\"method\":\"mining.submit\",\"params\":["
+			"\"miner\",\"Q0000000000c0de00\",\"%s\",\"0000000000000000\",\"%s\"]}",
+			"deadbeefcafef00d", nonce_32bit);
+		miner.quickdiff_job_index = 5;
+		miner.quickdiff_commit_value = 16;
+		client.out_buf = 0;
+		datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, submit) == 0);
+		datum_test(client.out_buf == (int)strlen(unknown_work));
+		datum_test(!memcmp(client.w_buffer, unknown_work, strlen(unknown_work)));
+		datum_test(miner.last_reject_reason == DATUM_SHARE_REJECT_UNKNOWN_JOB);
+		datum_test(miner.extranonce2_zero_extended_shares == 2);
+		datum_test(!miner.extranonce2_64bit);
+		
+		// A Q share with no quickdiff sent at all, refused by an early check (here a short
+		// extranonce2), keeps its answer but is recorded with the unknown-job reason at the
+		// difficulty now served, not at the 0 of the quickdiff it doesn't belong to.
+		miner.quickdiff_value = 0;
+		miner.quickdiff_commit_value = 0;
+		miner.quickdiff_job_index = 0;
+		miner.last_sent_diff = 64;
+		{
+			const uint64_t rejected_diff = miner.share_diff_rejected;
+			const uint64_t rejected = miner.share_count_rejected;
+			snprintf(submit, sizeof(submit),
+				"{\"id\":7,\"method\":\"mining.submit\",\"params\":["
+				"\"miner\",\"Q0000000000c0de00\",\"dead\",\"0000000000000000\",\"%s\"]}",
+				nonce_32bit);
+			client.out_buf = 0;
+			datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, submit) == 0);
+			datum_test(client.out_buf == (int)strlen(unknown_work));
+			datum_test(!memcmp(client.w_buffer, unknown_work, strlen(unknown_work)));
+			datum_test(miner.share_count_rejected == rejected + 1);
+			datum_test(miner.share_diff_rejected == rejected_diff + 64);
+			datum_test(miner.last_reject_reason == DATUM_SHARE_REJECT_UNKNOWN_JOB);
+		}
+		miner.last_sent_diff = 0;
+	}
+
+	// A miner that means all 8 bytes passes on the first reading, so the fallback never
+	// runs for it. This is the case that must not regress: it is every device already
+	// mining against this gateway.
+	{
+		T_DATUM_CLIENT_DATA client64 = {0};
+		T_DATUM_MINER_DATA miner64 = {0};
+		client64.app_client_data = &miner64;
+		miner64.subscribed = true;
+		miner64.stratum_job_diffs[0] = 1;
+
+		datum_blake2b_extranonce2_submit(&client64, "deadbeefcafef00d", nonce_64bit,
+			datum_blake2b_share_passed_gate);
+		datum_test(miner64.extranonce2_zero_extended_shares == 0);
+		datum_test(miner64.extranonce2_64bit);
+
+		// Having proven it means all 8 bytes, it is never second-guessed again: the
+		// share that the fallback would have rescued is rejected instead. Without the
+		// latch, a 64-bit miner's bad share could be silently reinterpreted as a
+		// different, good one.
+		datum_blake2b_extranonce2_submit(&client64, "deadbeefcafef00d", nonce_32bit,
+			datum_blake2b_share_h_not_zero);
+		datum_test(miner64.extranonce2_zero_extended_shares == 0);
+	}
+
+	// A share that is wrong under both readings is still rejected.
+	datum_blake2b_extranonce2_submit(&client, "deadbeefcafef00d", "0123456789abcdef",
+		datum_blake2b_share_h_not_zero);
+	datum_test(miner.extranonce2_zero_extended_shares == 2);
+
+	global_cur_stratum_jobs[0] = saved_job;
+}
+
+// The decision on its own, away from the hashing: which submissions have a second
+// reading worth trying at all.
+static void datum_stratum_extranonce2_zero_extend_unit_tests(void) {
+	T_DATUM_MINER_DATA m = {0};
+	unsigned char en[12];
+
+	// Garbage in the high 4 bytes is the case this exists for.
+	memset(en, 0, sizeof(en));
+	memcpy(&en[4], "\xde\xad\xbe\xef\xca\xfe\xf0\x0d", 8);
+	datum_test(datum_stratum_extranonce2_zero_extend(&m, en));
+	datum_test(!upk_u32le(en, 8));
+	datum_test(upk_u32le(en, 4) == upk_u32le((const unsigned char *)"\xde\xad\xbe\xef", 0));
+
+	// Already zero: both readings are the same share, so there is no retry to make.
+	datum_test(!datum_stratum_extranonce2_zero_extend(&m, en));
+
+	// A client that has proven it means all 8 bytes is never reinterpreted.
+	memcpy(&en[4], "\xde\xad\xbe\xef\xca\xfe\xf0\x0d", 8);
+	m.extranonce2_64bit = true;
+	datum_test(!datum_stratum_extranonce2_zero_extend(&m, en));
+	datum_test(upk_u32le(en, 8) != 0);
+
+	// No client at all is the generic reading, used by nothing today but harmless.
+	datum_test(datum_stratum_extranonce2_zero_extend(NULL, en));
+	datum_test(!upk_u32le(en, 8));
+	datum_test(!datum_stratum_extranonce2_zero_extend(&m, NULL));
+}
+
+// Firmware with a hardcoded 32-bit nonce2 rejects the 8-byte extranonce2 this dialect
+// normally advertises, so stratum.extranonce2_size lets an operator move the split to
+// 8/4 instead. The hasher extranonce stays 12 bytes and the leaf stays 52: the session
+// id is padded out to 8 rather than the field being shortened, so the miner
+// concatenates coinb1, extranonce1 and extranonce2 exactly as before and arrives at the
+// same bytes. What changes is only how much of them it gets to vary.
+static void datum_stratum_extranonce2_size_tests(void) {
+	// mined against extranonce 00000000 00000000 deadbeef - the 8/4 split
+	static const char nonce_4byte[] = "d83fc81800000004";
+	// the 4/8 split's own vector, from the tests above
+	static const char nonce_32bit[] = "abbcc51400000007";
+	const int saved_size = datum_config.stratum_v1_extranonce2_size;
+	T_DATUM_MINER_DATA * const m = calloc(1, sizeof(T_DATUM_MINER_DATA));
+	T_DATUM_STRATUM_THREADPOOL_DATA * const sd = calloc(1, sizeof(T_DATUM_STRATUM_THREADPOOL_DATA));
+	T_DATUM_CLIENT_DATA * const c = calloc(1, sizeof(T_DATUM_CLIENT_DATA));
+	T_DATUM_THREAD_DATA * const t = calloc(1, sizeof(T_DATUM_THREAD_DATA));
+	T_DATUM_STRATUM_JOB * const job = calloc(1, sizeof(T_DATUM_STRATUM_JOB));
+	T_DATUM_TEMPLATE_DATA tdata;
+	T_DATUM_STRATUM_JOB * const saved_job = global_cur_stratum_jobs[0];
+	assert(m && sd && c && t && job);
+
+	m->sdata = sd;
+	c->app_client_data = m;
+	c->datum_thread = t;
+	c->cid = 1;
+	t->app_thread_data = sd;
+
+	// The default split is the one every device already mining against this gateway
+	// was told, down to the byte.
+	datum_config.stratum_v1_extranonce2_size = 8;
+	datum_test(client_mining_subscribe(c, 1, NULL) == 0);
+	datum_test(m->extranonce2_size == 8);
+	datum_test(strstr(c->w_buffer, "\"b10cf00c\",8]}") != NULL);
+
+	// Moving the split pads the session id out to 8 bytes rather than shortening the
+	// 12-byte field, which is what keeps the miner's leaf 52 bytes long.
+	memset(c->w_buffer, 0, sizeof(c->w_buffer));
+	c->out_buf = 0;
+	m->subscribed = false;
+	datum_config.stratum_v1_extranonce2_size = 4;
+	datum_test(client_mining_subscribe(c, 1, NULL) == 0);
+	datum_test(m->extranonce2_size == 4);
+	datum_test(strstr(c->w_buffer, "\"b10cf00c00000000\",4]}") != NULL);
+
+	// The session id occupies the first 4 bytes of the hasher extranonce, and the
+	// vectors below were mined against a zero one. A real subscribe just handed this
+	// connection a real session id, so put it back.
+	m->sid = 0;
+	m->sid_inv = 0;
+
+	// A share under the 8/4 split reconstructs from the low 4 bytes of the field.
+	datum_blake2b_extranonce2_job(job, &tdata);
+	global_cur_stratum_jobs[0] = job;
+	m->stratum_job_diffs[0] = 1;
+	datum_blake2b_extranonce2_submit(c, "deadbeef", nonce_4byte,
+		datum_blake2b_share_passed_gate);
+
+	// The zero-extension fallback is for the other split only: here the high 4 bytes
+	// are the gateway's own padding, and the miner's value sits below them. Nor is a
+	// non-zero value in them evidence that this client means all 8, because under this
+	// split they are all it was given.
+	datum_test(m->extranonce2_zero_extended_shares == 0);
+	datum_test(!m->extranonce2_64bit);
+	datum_test(!datum_stratum_extranonce2_zero_extend(m,
+		(unsigned char[12]){0,0,0,0, 0,0,0,0, 0xde,0xad,0xbe,0xef}));
+
+	// A miner that ignores the advertised size and sends the other width did not hash
+	// the leaf this gateway would rebuild, so it is refused rather than guessed at.
+	datum_blake2b_extranonce2_submit(c, "deadbeefcafef00d", nonce_32bit,
+		"{\"error\":[20,\"unknown-work\",null],\"id\":7,\"result\":null}\n");
+
+	// and the same refusal the other way round, on a connection told 8.
+	m->extranonce2_size = 8;
+	datum_blake2b_extranonce2_submit(c, "deadbeef", nonce_4byte,
+		"{\"error\":[20,\"unknown-work\",null],\"id\":7,\"result\":null}\n");
+
+	// A connection that never subscribed is refused before its extranonce2 is read.
+	// One that is marked subscribed without a size ever being set is read as the
+	// default split, so the paths that get there do not change meaning.
+	{
+		T_DATUM_CLIENT_DATA unsubscribed = {0};
+		T_DATUM_MINER_DATA never = {0};
+		unsubscribed.app_client_data = &never;
+		never.stratum_job_diffs[0] = 1;
+		datum_test(never.extranonce2_size == 0);
+		datum_blake2b_extranonce2_submit(&unsubscribed, "deadbeefcafef00d", nonce_32bit,
+			"{\"error\":[25,\"not-subscribed\",null],\"id\":7,\"result\":null}\n");
+		never.subscribed = true;
+		datum_blake2b_extranonce2_submit(&unsubscribed, "deadbeefcafef00d", nonce_32bit,
+			datum_blake2b_share_passed_gate);
+	}
+
+	global_cur_stratum_jobs[0] = saved_job;
+	datum_config.stratum_v1_extranonce2_size = saved_size;
+	free(job);
+	free(t);
+	free(c);
+	free(sd);
+	free(m);
+}
+
+
+static void datum_blake2b_coinbase_selection_tests(void) {
+	T_DATUM_STRATUM_THREADPOOL_DATA *sdata = calloc(1, sizeof(*sdata));
+	T_DATUM_STRATUM_JOB job = {0};
+	T_DATUM_MINER_DATA miner = {.coinbase_selection = COINBASE_TYPE_YUGE};
+	
+	datum_test(sdata != NULL);
+	if (!sdata) return;
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, true) == DATUM_COINBASE_ID_EMPTY);
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == 0);
+	sdata->cur_stratum_job = &job;
+	sdata->full_coinbase_ready = true;
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == 0);
+	job.job_state = JOB_STATE_FULL_PRIORITY_WAIT_COINBASER;
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == COINBASE_TYPE_YUGE);
+	miner.coinbase_selection = MAX_COINBASE_TYPES;
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == 0);
+	miner.coinbase_selection = COINBASE_TYPE_YUGE;
+	sdata->full_coinbase_ready = false;
+	datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == 0);
+	
+	// Pooled, class 0 (a full template whose coinbase pays only the pool) is
+	// never served: until the split is in, the answer is the subsidy-only
+	// coinbase, which send_mining_notify serves only on a new block's job and
+	// otherwise withholds.
+	{
+		const int saved_active = atomic_load(&datum_protocol_client_active);
+		unsigned char notice[36] = {DATUM_ABW_DRAFT_REVISION, DATUM_ABW_ASSIGNMENT_ACTIVE, 0, 0x5a};
+		notice[35] = 0xFE;
+		datum_protocol_abw_reset();
+		datum_test(datum_protocol_abw_assignment_notice(sizeof(notice), notice));
+		atomic_store(&datum_protocol_client_active, 3);
+		datum_test(datum_protocol_is_active());
+		
+		datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == DATUM_COINBASE_ID_EMPTY);
+		job.job_state = 0;
+		sdata->full_coinbase_ready = true;
+		datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == DATUM_COINBASE_ID_EMPTY);
+		job.job_state = JOB_STATE_FULL_PRIORITY_WAIT_COINBASER;
+		datum_test(datum_stratum_coinbase_index(sdata, &miner, false) == COINBASE_TYPE_YUGE);
+		datum_test(datum_stratum_coinbase_index(sdata, &miner, true) == DATUM_COINBASE_ID_EMPTY);
+		
+		// Pooled, a job never gives up waiting for its coinbaser: giving up is
+		// what published the pool-only class. 60 s with the coinbaser still
+		// outstanding is not ready, and leaves full_coinbase_ready alone.
+		job.global_index = 0;
+		job.tsms = 1000;
+		job.need_coinbaser = true;
+		sdata->loop_tsms = 1000 + 60000;
+		sdata->full_coinbase_ready = false;
+		datum_test(!stratum_job_coinbaser_ready(sdata, &job));
+		datum_test(!sdata->full_coinbase_ready);
+		// and once it lands, it is ready.
+		job.need_coinbaser = false;
+		datum_test(stratum_job_coinbaser_ready(sdata, &job));
+		datum_test(sdata->full_coinbase_ready);
+		
+		// Solo still gives up after 5 s, falling back to class 0, which pays
+		// the operator's own address.
+		atomic_store(&datum_protocol_client_active, 0);
+		job.need_coinbaser = true;
+		datum_test(stratum_job_coinbaser_ready(sdata, &job));
+		datum_test(!sdata->full_coinbase_ready);
+		
+		atomic_store(&datum_protocol_client_active, saved_active);
+		datum_protocol_abw_reset();
+	}
+	free(sdata);
+}
+
+static void datum_stratum_test_coinbaser_locks(void) {
+	// Normally set up when the stratum server starts
+	if (atomic_load_explicit(&need_coinbaser_rwlocks_init_done, memory_order_acquire)) return;
+	for (int i = 0; i < MAX_STRATUM_JOBS; ++i) {
+		pthread_rwlock_init(&need_coinbaser_rwlocks[i], NULL);
+	}
+	atomic_store_explicit(&need_coinbaser_rwlocks_init_done, true, memory_order_release);
+}
+
+static void datum_stratum_coinbaser_ready_tests(void) {
+	T_DATUM_STRATUM_THREADPOOL_DATA * const sdata = calloc(1, sizeof(*sdata));
+	T_DATUM_STRATUM_JOB job = {0};
+	
+	datum_test(sdata != NULL);
+	if (!sdata) return;
+	datum_stratum_test_coinbaser_locks();
+	job.tsms = 1000000;
+	job.need_coinbaser = true;
+	
+	// Still waiting on the coinbaser
+	sdata->loop_tsms = job.tsms + 4000;
+	datum_test(!stratum_job_coinbaser_ready(sdata, &job));
+	datum_test(!sdata->full_coinbase_ready);
+	
+	// Gave up waiting after 5 seconds
+	sdata->loop_tsms = job.tsms + 5001;
+	datum_test(stratum_job_coinbaser_ready(sdata, &job));
+	datum_test(!sdata->full_coinbase_ready);
+	
+	// A coinbaser that is here gets used, even if the job is first looked at after 5 seconds
+	job.need_coinbaser = false;
+	datum_test(stratum_job_coinbaser_ready(sdata, &job));
+	datum_test(sdata->full_coinbase_ready);
+	
+	sdata->full_coinbase_ready = false;
+	sdata->loop_tsms = job.tsms + 1;
+	datum_test(stratum_job_coinbaser_ready(sdata, &job));
+	datum_test(sdata->full_coinbase_ready);
+	
+	free(sdata);
+}
+
+static void datum_stratum_new_thread_job_tests(void) {
+	// T_DATUM_THREAD_DATA holds MAX_CLIENTS_THREAD client buffers (hundreds of MB), but only its own
+	// fields and the first client slot are touched here, and calloc'd memory normally gets backed as used
+	T_DATUM_THREAD_DATA * const thread = calloc(1, sizeof(*thread));
+	T_DATUM_STRATUM_THREADPOOL_DATA * const sdata = calloc(1, sizeof(*sdata));
+	T_DATUM_SOCKET_APP app = {0};
+	T_DATUM_MINER_DATA miner;
+	T_DATUM_TEMPLATE_DATA tdata = {0};
+	T_DATUM_STRATUM_JOB job = {0};
+	const global_config_t saved_config = datum_config;
+	const int saved_latest_index = global_latest_stratum_job_index;
+	T_DATUM_STRATUM_JOB * const saved_job = global_cur_stratum_jobs[0];
+	char subscribe[] = "{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[]}";
+	
+	datum_test(thread != NULL);
+	datum_test(sdata != NULL);
+	if (!(thread && sdata)) {
+		free(thread);
+		free(sdata);
+		return;
+	}
+	datum_stratum_test_coinbaser_locks();
+	datum_config.stratum_v1_vardiff_min = 1024;
+	datum_config.stratum_v1_max_clients_per_thread = 1;
+	datum_config.stratum_v1_vardiff_target_shares_min = 1;
+	datum_config.stratum_v1_share_stale_seconds = 60;
+	datum_config.bitcoind_work_update_seconds = 40;
+	
+	// The current job already has its coinbaser, and is older than the 5 second fallback
+	tdata.version = 0x20000000;
+	tdata.height = 12345;
+	tdata.bits_uint = 0x1d00ffff;
+	job.block_template = &tdata;
+	job.job_state = JOB_STATE_FULL_NORMAL_WAIT_COINBASER;
+	job.tsms = current_time_millis() - 10000;
+	strcpy(job.job_id, "0000000000c0de");
+	job.target_pot_index = 4;
+	for (int i = 0; i < MAX_COINBASE_TYPES; ++i) {
+		job.coinbase[i].coinb1_len = 20;
+		job.coinbase[i].coinb2_len = 8;
+		memset(job.coinbase[i].coinb1_bin, 0x11 + i, 20);
+		memset(job.coinbase[i].coinb2_bin, 0x22, 8);
+	}
+	global_cur_stratum_jobs[0] = &job;
+	global_latest_stratum_job_index = 0;
+	
+	// A new stratum thread starts, and loops once before its first client subscribes
+	app.max_threads = 1;
+	app.max_clients_thread = 1;
+	thread->app = &app;
+	thread->app_thread_data = sdata;
+	datum_stratum_v1_socket_thread_init(thread);
+	datum_stratum_v1_socket_thread_loop(thread);
+	datum_test(sdata->cur_stratum_job == &job);
+	datum_test(sdata->full_coinbase_ready);
+	
+	T_DATUM_CLIENT_DATA * const client = &thread->client_data[0];
+	client->datum_thread = thread;
+	client->app_client_data = &miner;
+	datum_stratum_v1_socket_thread_client_new(client);
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(client, subscribe) == 0);
+	client->w_buffer[client->out_buf] = 0;
+	
+	// Its first job must use the full coinbase (COINBASE_TYPE_YUGE), not the pool-only one (class 0)
+	_Static_assert(COINBASE_TYPE_YUGE == 1, "the expected job id below encodes the class");
+	const char * const notify = strstr(client->w_buffer, "\"mining.notify\"");
+	datum_test(notify && strstr(notify, "[\"0000000000c0de01\","));
+	
+	T_DATUM_STRATUM_DUPES * const dupes = sdata->dupes;
+	if (dupes) free(dupes->ptr);
+	free(dupes);
+	global_cur_stratum_jobs[0] = saved_job;
+	global_latest_stratum_job_index = saved_latest_index;
+	datum_config = saved_config;
+	free(sdata);
+	free(thread);
+}
+
+static void datum_stratum_new_thread_empty_work_tests(void) {
+	T_DATUM_THREAD_DATA * const thread = calloc(1, sizeof(*thread));
+	T_DATUM_STRATUM_THREADPOOL_DATA * const sdata = calloc(1, sizeof(*sdata));
+	T_DATUM_SOCKET_APP app = {0};
+	T_DATUM_STRATUM_JOB job = {0};
+	const global_config_t saved_config = datum_config;
+	const int saved_latest_index = global_latest_stratum_job_index;
+	T_DATUM_STRATUM_JOB * const saved_job = global_cur_stratum_jobs[0];
+	const uint64_t saved_complete_count = stratum_latest_empty_complete_count;
+	const bool saved_ready_for_full = stratum_latest_empty_ready_for_full;
+	const uint64_t saved_empty_job_index = stratum_latest_empty_job_index;
+	const uint64_t saved_sent_count = stratum_latest_empty_sent_count;
+	
+	datum_test(thread != NULL);
+	datum_test(sdata != NULL);
+	if (!(thread && sdata)) {
+		free(thread);
+		free(sdata);
+		return;
+	}
+	datum_config.stratum_v1_max_clients_per_thread = 1;
+	datum_config.stratum_v1_vardiff_target_shares_min = 1;
+	datum_config.stratum_v1_share_stale_seconds = 60;
+	
+	// Empty work for a new block is going out, as set up by update_stratum_job
+	job.job_state = JOB_STATE_EMPTY_PLUS;
+	global_cur_stratum_jobs[0] = &job;
+	global_latest_stratum_job_index = 0;
+	stratum_latest_empty_job_index = 0;
+	stratum_latest_empty_ready_for_full = false;
+	stratum_latest_empty_complete_count = 0;
+	stratum_latest_empty_sent_count = 0;
+	
+	// A thread started now counts towards the threads that have to send it, so it must send
+	// it too, or the full work for the block waits for the template thread's timeout
+	app.max_threads = 1;
+	app.max_clients_thread = 1;
+	thread->app = &app;
+	thread->app_thread_data = sdata;
+	datum_stratum_v1_socket_thread_init(thread);
+	datum_stratum_v1_socket_thread_loop(thread);
+	datum_test(stratum_latest_empty_complete_count == 1);
+	
+	T_DATUM_STRATUM_DUPES * const dupes = sdata->dupes;
+	if (dupes) free(dupes->ptr);
+	free(dupes);
+	stratum_latest_empty_job_index = saved_empty_job_index;
+	stratum_latest_empty_ready_for_full = saved_ready_for_full;
+	stratum_latest_empty_complete_count = saved_complete_count;
+	stratum_latest_empty_sent_count = saved_sent_count;
+	global_cur_stratum_jobs[0] = saved_job;
+	global_latest_stratum_job_index = saved_latest_index;
+	datum_config = saved_config;
+	free(sdata);
+	free(thread);
+}
+
+static void datum_stratum_abw_block_request_tests(void) {
+	unsigned char xor_key[16];
+	unsigned char raw_hash[32], masked_hash[32];
+	for (size_t i = 0; i < sizeof(xor_key); ++i) {
+		xor_key[i] = (unsigned char)(i + 1);
+	}
+	for (size_t i = 0; i < sizeof(raw_hash); ++i) {
+		raw_hash[i] = (unsigned char)(0x80 + i);
+	}
+	datum_test(datum_blake2b_apply_xor_mask_le(
+		masked_hash, raw_hash, xor_key, 42));
+	
+	unsigned char header[DATUM_BLAKE2B_BLOCK_HEADER_SIZE] = {0};
+	const unsigned char coinbase[] = {1, 0, 0, 0, 0, 0, 0, 0};
+	const char transactions_hex[] = "0102";
+	char request[2048], original[2048], block_hash[65];
+	size_t header_offset = 0;
+	header[DATUM_BLAKE2B_HEADER_XOR_CLEAR_BITS_OFFSET] = 42;
+	const size_t request_size = datum_stratum_build_block_request_parts(
+		request, sizeof(request), header, coinbase, sizeof(coinbase), false,
+		1, transactions_hex, sizeof(transactions_hex) - 1, false,
+		&header_offset);
+	datum_test(request_size > 0);
+	datum_test(strstr(request, "0102\"]}") != NULL);
+	memcpy(original, request, request_size + 1);
+	unsigned char wrong_hash[32];
+	memcpy(wrong_hash, masked_hash, sizeof(wrong_hash));
+	wrong_hash[0] ^= 1;
+	datum_test(!datum_stratum_abw_finalize_block_request(request,
+		request_size, header_offset, raw_hash, 42, xor_key,
+		wrong_hash, block_hash));
+	datum_test(!memcmp(request, original, request_size + 1));
+	datum_test(datum_stratum_abw_finalize_block_request(request,
+		request_size, header_offset, raw_hash, 42, xor_key,
+		masked_hash, block_hash));
+	datum_test(!memcmp(request + header_offset +
+		DATUM_BLAKE2B_HEADER_XOR_KEY_OFFSET * 2, "01020304", 8));
+	for (size_t i = 0; i < sizeof(masked_hash); ++i) {
+		datum_test(hex2bin_uchar(block_hash + i * 2) == masked_hash[31 - i]);
+	}
 }
 
 static void datum_block_coinbase_witness_tests(void) {
-       static const unsigned char stripped[] = {
-               0x01, 0x00, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00,
-       };
-       static const unsigned char witnessed[] = {
-               0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00,
-       };
-       static const char zero_witness[] =
-               "01200000000000000000000000000000000000000000000000000000000000000000";
-       char output[256] = {0};
-       T_DATUM_TEMPLATE_DATA tdata = {0};
-       T_DATUM_STRATUM_JOB job = {.block_template = &tdata};
-       size_t size;
-
-       datum_test(!datum_stratum_block_needs_witness(&job, false));
-       tdata.default_witness_commitment[0] = '1';
-       datum_test(datum_stratum_block_needs_witness(&job, false));
-       datum_test(!datum_stratum_block_needs_witness(&job, true));
-       datum_test(!datum_stratum_block_needs_witness(NULL, false));
-
-       size = datum_stratum_coinbase_for_block_hex(
-               output, sizeof(output), stripped, sizeof(stripped), true);
-       output[size] = 0;
-       datum_test(size == (sizeof(stripped) + 36) * 2);
-       datum_test(!strncmp(output, "0100000000010102", 16));
-       datum_test(!strncmp(output + 16, zero_witness, sizeof(zero_witness) - 1));
-       datum_test(!strcmp(output + 16 + sizeof(zero_witness) - 1, "00000000"));
-
-       memset(output, 0, sizeof(output));
-       size = datum_stratum_coinbase_for_block_hex(
-               output, sizeof(output), witnessed, sizeof(witnessed), true);
-       datum_test(size == sizeof(witnessed) * 2);
-       datum_test(!strncmp(output, "010000000001010200000000", size));
-
-       memset(output, 0, sizeof(output));
-       size = datum_stratum_coinbase_for_block_hex(
-               output, sizeof(output), stripped, sizeof(stripped), false);
-       datum_test(size == sizeof(stripped) * 2);
-       datum_test(!strncmp(output, "01000000010200000000", size));
-       datum_test(!datum_stratum_coinbase_for_block_hex(
-               output, (sizeof(stripped) + 36) * 2 - 1, stripped, sizeof(stripped), true));
-       datum_test(!datum_stratum_coinbase_for_block_hex(
-               output, sizeof(output), stripped, 7, true));
-}
-
-static void datum_blake2b_share_ntime_tests(void) {
-       /* What the node reads from a header built from a share, per case. The
-        * wire time is what the gateway used to bound, and it is only right
-        * when the offset flag is off. curtime is a real testnet4 block time. */
-       const uint32_t curtime = 1787427585u;
-       unsigned char ntime8[8], header[DATUM_BLAKE2B_BLOCK_HEADER_SIZE];
-       unsigned char zero32[32] = {0}, nonce8[8] = {0}, en[12] = {0};
-       uint32_t wire;
-
-       /* Hasher time rolling: template offset 0, flag on, hasher rolls +10000. */
-       pk_u32le(ntime8, 0, 10000); pk_u32le(ntime8, 4, curtime);
-       datum_test(datum_blake2b_share_ntime(curtime, ntime8, DATUM_BLAKE2B_USE_TIME_OFFSET) == curtime + 10000);
-       /* Rolling past 2^32 wraps to a time below curtime, as WrappingAdd does. */
-       pk_u32le(ntime8, 0, 0xFFFFF000u);
-       datum_test(datum_blake2b_share_ntime(curtime, ntime8, DATUM_BLAKE2B_USE_TIME_OFFSET) == curtime - 4096);
-       /* Flag off: the offset bytes are not read as time. */
-       pk_u32le(ntime8, 0, 10000);
-       datum_test(datum_blake2b_share_ntime(curtime, ntime8, 0) == curtime);
-       datum_test(datum_blake2b_share_ntime(curtime, NULL, DATUM_BLAKE2B_USE_TIME_OFFSET) == curtime);
-       /* Template offset 600: wire is curtime - 600 and the node reads curtime. */
-       datum_test(datum_blake2b_time_on_wire(&wire, curtime, 600, DATUM_BLAKE2B_USE_TIME_OFFSET));
-       pk_u32le(ntime8, 0, 600);
-       datum_test(wire == curtime - 600);
-       datum_test(datum_blake2b_share_ntime(wire, ntime8, DATUM_BLAKE2B_USE_TIME_OFFSET) == curtime);
-       /* The wrap vector from the time_on_wire tests round-trips to 599. */
-       datum_test(datum_blake2b_time_on_wire(&wire, 599, 600, DATUM_BLAKE2B_USE_TIME_OFFSET));
-       datum_test(wire == 4294967295u);
-       datum_test(datum_blake2b_share_ntime(wire, ntime8, DATUM_BLAKE2B_USE_TIME_OFFSET) == 599);
-
-       /* The helper reads the same bytes the serializer writes: wire time at
-        * 68-71 and the hasher's offset field at 104-107. */
-       pk_u32le(ntime8, 0, 10000); pk_u32le(ntime8, 4, curtime);
-       datum_blake2b_serialize_block_header(header, 0x20000000, zero32, zero32, curtime, 0x1d00ffff,
-               nonce8, ntime8, en, 1, DATUM_BLAKE2B_USE_TIME_OFFSET, 0, zero32, 12345, zero32);
-       datum_test(upk_u32le(header, 68) == curtime);
-       datum_test(upk_u32le(header, 104) == 10000);
-       datum_test(header[110] == DATUM_BLAKE2B_USE_TIME_OFFSET);
-       datum_test(datum_blake2b_share_ntime(upk_u32le(header, 68), header + 104, header[110]) == curtime + 10000);
-}
-
-static void datum_pow_blake2b_vector_tests(void) {
-       /* H1+H2 match Knots CBlockHeader::GetHash with wire version bit 0x80000000 in H1. */
-       static const char expected_commitment_hex[] =
-               "be3009118e9fbe8be787c9fef5ee1a34c95b92efe7c6f1d430c488e094ce94a8";
-       static const char expected_root_hex[] =
-               "2ae3e2ac5e7b16faeda5b13386d9b3fb0e5ddfa803deee88eb9a1f6ce65c9110";
-       static const char expected_work_hex[] =
-               "0000000000008a7f7054908ed879cc78d133dc6604fb0fd017552289799cabd6"
-               "01020304050607080403020115161718"
-               "2ae3e2ac5e7b16faeda5b13386d9b3fb0e5ddfa803deee88eb9a1f6ce65c9110";
-       static const char expected_hash_le_hex[] =
-               "15ed05ccf950c40f149ea623b77f7f3f58afb9ab3ab723d5ca5870338c42d935";
-       static const char expected_header_hex[] =
-               "000000a0c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
-               "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2f415365ffff7f20"
-               "01020304050607081516171800000000a0a1a2a3a4a5a6a7a8a9aaab040302010300040d"
-               "101112131415161718191a1b1c1d1e1f39300000"
-               "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f";
-       unsigned char merkle[32], xor_key[16], rhs[32], extranonce[12], prevhash[32];
-       unsigned char nonce[8], ntime[8], commitment[32], root[32], work[80], hash_le[32];
-       unsigned char share_target[32];
-       unsigned char sia_coinb1[39], arbitrary_tx[51], leaf_preimage[52] = {0};
-       unsigned char header[DATUM_BLAKE2B_BLOCK_HEADER_SIZE], expected[DATUM_BLAKE2B_BLOCK_HEADER_SIZE];
-       uint32_t time_on_wire;
-
-       datum_test(datum_blake2b_time_on_wire(&time_on_wire, 2000000000, 600,
-               DATUM_BLAKE2B_USE_TIME_OFFSET));
-       datum_test(time_on_wire == 1999999400);
-       // Consensus wraps rather than rejecting when the offset exceeds nTime.
-       datum_test(datum_blake2b_time_on_wire(&time_on_wire, 599, 600,
-               DATUM_BLAKE2B_USE_TIME_OFFSET));
-       datum_test(time_on_wire == 4294967295u);
-       datum_test(datum_blake2b_time_on_wire(&time_on_wire, 100, 1000,
-               DATUM_BLAKE2B_USE_TIME_OFFSET));
-       datum_test(time_on_wire == 4294966396u);
-       datum_test(!datum_blake2b_time_on_wire(&time_on_wire,
-               UINT64_C(0x100000000), 0, 0));
-       datum_test(datum_blake2b_time_on_wire(&time_on_wire, 599, 600, 0));
-       datum_test(time_on_wire == 599);
-       datum_test(datum_blake2b_share_target(share_target, 4));
-       for(size_t i=0;i<27;i++) datum_test(share_target[i] == 0xff);
-       datum_test(share_target[27] == 0x0f);
-       for(size_t i=28;i<32;i++) datum_test(share_target[i] == 0);
-       datum_test(!datum_blake2b_share_target(share_target, 224));
-       datum_test(datum_blake2b_sia_difficulty(1) == 0.9999847412109375L);
-       datum_test(datum_blake2b_sia_difficulty(16) == 15.999755859375L);
-       datum_test(datum_blake2b_accounting_difficulty(65535.0L) == 65536.0L);
-
-       for(size_t i=0;i<32;i++) {
-               merkle[i] = i;
-               rhs[i] = 0x80 + i;
-               prevhash[i] = 0xc0 + i;
-       }
-       for(size_t i=0;i<16;i++) xor_key[i] = 0x10 + i;
-       for(size_t i=0;i<12;i++) extranonce[i] = 0xa0 + i;
-       for(size_t i=0;i<8;i++) nonce[i] = 1 + i;
-       pk_u32le(ntime, 0, UINT32_C(0x01020304));
-       pk_u32le(ntime, 4, UINT32_C(0x18171615));
-       datum_test(datum_blake2b_header_commitment(commitment, 0x20000000, prevhash,
-               12345, merkle, 0x6553412f, 0x207fffff, 3, DATUM_BLAKE2B_USE_TIME_OFFSET, 13,
-               xor_key, rhs));
-       datum_test(datum_pow_decode_hex_exact(expected_commitment_hex, 32, expected));
-       datum_test(!memcmp(commitment, expected, 32));
-       datum_test(datum_blake2b_work_root(root, commitment, extranonce));
-       datum_test(datum_pow_decode_hex_exact(expected_root_hex, 32, expected));
-       datum_test(!memcmp(root, expected, 32));
-       datum_blake2b_sia_coinb1(sia_coinb1, commitment);
-       memcpy(arbitrary_tx, sia_coinb1, sizeof(sia_coinb1));
-       memcpy(arbitrary_tx + sizeof(sia_coinb1), extranonce, sizeof(extranonce));
-       memcpy(leaf_preimage + 1, arbitrary_tx, sizeof(arbitrary_tx));
-       datum_test(datum_blake2b_256(expected, leaf_preimage, sizeof(leaf_preimage)));
-       datum_test(!memcmp(root, expected, 32));
-       datum_blake2b_build_work_header(work, prevhash, nonce, ntime, root);
-       datum_test(datum_pow_decode_hex_exact(expected_work_hex, sizeof(work), expected));
-       datum_test(!memcmp(work, expected, sizeof(work)));
-       datum_blake2b_sia_prevhash(expected, prevhash);
-       datum_test(!memcmp(expected, work, 32));
-       datum_test(datum_blake2b_pow_hash_le(hash_le, work, xor_key, 13));
-       datum_test(datum_pow_decode_hex_exact(expected_hash_le_hex, 32, expected));
-       datum_test(!memcmp(hash_le, expected, 32));
-       datum_blake2b_serialize_block_header(header, 0x20000000, prevhash, merkle,
-               0x6553412f, 0x207fffff, nonce, ntime, extranonce, 3,
-               DATUM_BLAKE2B_USE_TIME_OFFSET, 13, xor_key, 12345, rhs);
-       datum_test(datum_pow_decode_hex_exact(expected_header_hex, sizeof(header), expected));
-       datum_test(!memcmp(header, expected, sizeof(header)));
-       datum_test(!datum_pow_decode_hex_exact("xyz", 1, nonce));
-
-       /* Canonical profile-0 vector published with Knots' header-v2 implementation:
-        * profile_0_time_offset from src/test/data/block_header_v2.json. Its "h2",
-        * "blake2b_1", "asic_input", and the byte-reverse of its "block_hash".
-        * Taken from the published file rather than recomputed, so the test pins the
-        * gateway to consensus rather than to itself. m_flags is 28 (0x1c) there;
-        * 0x5c would additionally set 0x40, which Knots rejects as bad-flags-highbits
-        * (validation.cpp: `block.m_flags & 0xc0`). */
-       {
-               static const char knots_prevhash_hex[] =
-                       "1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100";
-               static const char knots_merkle_hex[] =
-                       "00112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0";
-               static const char knots_rhs_hex[] =
-                       "8967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
-               static const char knots_commitment_hex[] =
-                       "ab5becb2336a3701557b0f6e33de39bd333072b8494c7c60952a8e8a636565e3";
-               static const char knots_root_hex[] =
-                       "7e6326906eaa52fe59e03a14f1dfb8dd5d6e78497e56a8a6e4f4fb4d385e43db";
-               static const char knots_work_hex[] =
-                       "000000000000943aff74219e1f45899abfdf536373c0f2fc92e6fe58335cd0ad"
-                       "0df0ad0b4433221158020000efcdab89"
-                       "7e6326906eaa52fe59e03a14f1dfb8dd5d6e78497e56a8a6e4f4fb4d385e43db";
-               static const char knots_hash_le_hex[] =
-                       "04d78755b174467ec8537c230912ddd9bc4f28229b795b78490ad705cf5d494b";
-               unsigned char knots_prevhash[32], knots_merkle[32], knots_rhs[32];
-               unsigned char knots_nonce[8], knots_ntime[8];
-
-               datum_test(datum_pow_decode_hex_exact(knots_prevhash_hex, 32, knots_prevhash));
-               datum_test(datum_pow_decode_hex_exact(knots_merkle_hex, 32, knots_merkle));
-               datum_test(datum_pow_decode_hex_exact(knots_rhs_hex, 32, knots_rhs));
-               memset(xor_key, 0, sizeof(xor_key));
-               pk_u32le(knots_nonce, 0, UINT32_C(0x0badf00d));
-               pk_u32le(knots_nonce, 4, UINT32_C(0x11223344));
-               pk_u32le(knots_ntime, 0, UINT32_C(600));
-               pk_u32le(knots_ntime, 4, UINT32_C(0x89abcdef));
-
-               datum_test(datum_blake2b_header_commitment(commitment, 0x20000000,
-                       knots_prevhash, 840000, knots_merkle, UINT32_C(2000000000) - 600,
-                       0x1d00ffff, 3, 0x1c, 0, xor_key, knots_rhs));
-               datum_test(datum_pow_decode_hex_exact(knots_commitment_hex, 32, expected));
-               datum_test(!memcmp(commitment, expected, 32));
-
-               datum_test(datum_pow_decode_hex_exact(knots_root_hex, 32, root));
-               datum_blake2b_build_work_header(work, knots_prevhash, knots_nonce,
-                       knots_ntime, root);
-               datum_test(datum_pow_decode_hex_exact(knots_work_hex, sizeof(work), expected));
-               datum_test(!memcmp(work, expected, sizeof(work)));
-               datum_test(datum_blake2b_pow_hash_le(hash_le, work, xor_key, 0));
-               datum_test(datum_pow_decode_hex_exact(knots_hash_le_hex, 32, expected));
-               datum_test(!memcmp(hash_le, expected, 32));
-       }
-}
-
-static void datum_pow_response_large_difficulty_test(void) {
-       unsigned char accepted[9] = {DATUM_POW_SHARE_RESPONSE_ACCEPTED};
-       unsigned char rejected[9] = {DATUM_POW_SHARE_RESPONSE_REJECTED};
-       const uint64_t saved_accepted_count = datum_accepted_share_count;
-       const uint64_t saved_accepted_diff = datum_accepted_share_diff;
-       const uint64_t saved_rejected_count = datum_rejected_share_count;
-       const uint64_t saved_rejected_diff = datum_rejected_share_diff;
-
-       accepted[7] = 40;
-       rejected[7] = 40;
-       datum_accepted_share_count = 0;
-       datum_accepted_share_diff = 0;
-       datum_rejected_share_count = 0;
-       datum_rejected_share_diff = 0;
-       datum_test(datum_protocol_share_response(sizeof(accepted), accepted));
-       datum_test(datum_protocol_share_response(sizeof(rejected), rejected));
-       datum_test(datum_accepted_share_count == 1);
-       datum_test(datum_accepted_share_diff == (1ULL << 40));
-       datum_test(datum_rejected_share_count == 1);
-       datum_test(datum_rejected_share_diff == (1ULL << 40));
-       accepted[7] = 63;
-       datum_test(datum_protocol_share_response(sizeof(accepted), accepted));
-       datum_test(datum_accepted_share_diff == (1ULL << 63) + (1ULL << 40));
-       accepted[7] = 64;
-       datum_test(datum_protocol_share_response(sizeof(accepted), accepted));
-       datum_test(datum_accepted_share_diff == UINT64_MAX);
-       rejected[7] = 64;
-       datum_test(datum_protocol_share_response(sizeof(rejected), rejected));
-       datum_test(datum_rejected_share_diff == UINT64_MAX);
-
-       datum_accepted_share_count = saved_accepted_count;
-       datum_accepted_share_diff = saved_accepted_diff;
-       datum_rejected_share_count = saved_rejected_count;
-       datum_rejected_share_diff = saved_rejected_diff;
-}
-
-static void datum_pow_sia_dupe_tests(void) {
-       T_DATUM_STRATUM_DUPE_ITEM items[8] = {0};
-       T_DATUM_STRATUM_DUPES * const dupes = calloc(1, sizeof(*dupes));
-       T_DATUM_STRATUM_THREADPOOL_DATA * const thread_data = calloc(1, sizeof(*thread_data));
-       unsigned char unaligned_extranonce[13] = {0};
-       unsigned char * const extranonce = unaligned_extranonce + 1;
-       const uint64_t nonce_low = 0x0000000012345678ULL;
-       const uint64_t nonce_high = 0xabcdef0012345678ULL;
-
-       for (size_t i = 0; i < 12; ++i) {
-               extranonce[i] = (unsigned char)(i + 1);
-       }
-       datum_test(dupes != NULL);
-       datum_test(thread_data != NULL);
-       if (!dupes || !thread_data) {
-               free(dupes);
-               free(thread_data);
-               return;
-       }
-       dupes->ptr = items;
-       dupes->max_items = 8;
-       thread_data->dupes = dupes;
-       datum_test(!datum_stratum_check_for_dupe(thread_data, nonce_low, 1, 2, 0, extranonce));
-       datum_test(!datum_stratum_check_for_dupe(thread_data, nonce_high, 1, 2, 0, extranonce));
-       datum_test(datum_stratum_check_for_dupe(thread_data, nonce_low, 1, 2, 0, extranonce));
-       datum_test(datum_stratum_check_for_dupe(thread_data, nonce_high, 1, 2, 0, extranonce));
-       free(dupes);
-       free(thread_data);
-}
-
-static void datum_pow_recycled_protocol_job_test(void) {
-       T_DATUM_STRATUM_JOB * const jobs = calloc(MAX_DATUM_PROTOCOL_JOBS + 1, sizeof(*jobs));
-       T_DATUM_TEMPLATE_DATA * const templates = calloc(MAX_DATUM_PROTOCOL_JOBS + 1, sizeof(*templates));
-       unsigned char msg[2048];
-       T_DATUM_PROTOCOL_POW pow = {0};
-       const bool saved_pass_full_users = datum_config.datum_pool_pass_full_users;
-       const bool saved_pass_workers = datum_config.datum_pool_pass_workers;
-       char saved_pool_address[sizeof(datum_config.mining_pool_address)];
-
-       if (!jobs || !templates) {
-               datum_test(jobs && templates);
-               free(templates);
-               free(jobs);
-               return;
-       }
-       memcpy(saved_pool_address, datum_config.mining_pool_address, sizeof(saved_pool_address));
-       datum_config.datum_pool_pass_full_users = false;
-       datum_config.datum_pool_pass_workers = false;
-       strcpy(datum_config.mining_pool_address, "pool");
-       memset(datum_jobs, 0, sizeof(datum_jobs));
-       datum_protocol_next_job_idx = 0;
-
-       for(size_t i=0;i<MAX_DATUM_PROTOCOL_JOBS + 1;i++) {
-               T_DATUM_STRATUM_JOB * const job = &jobs[i];
-               job->block_template = &templates[i];
-               job->height = 100 + i;
-               job->coinbase_value = 5000000000ULL + i;
-               job->target_pot_index = 4;
-               job->datum_coinbaser_id = (unsigned char)i;
-               job->prevhash_bin[0] = (unsigned char)(0xa0 + i);
-               job->nbits_bin[0] = (unsigned char)(0xb0 + i);
-               job->coinbase[2].coinb1_len = 1;
-               job->coinbase[2].coinb2_len = 1;
-               job->coinbase[2].coinb1_bin[0] = (unsigned char)(0xc0 + i);
-               job->coinbase[2].coinb2_bin[0] = (unsigned char)(0xd0 + i);
-               snprintf(job->job_id, sizeof(job->job_id), "job-%02zu", i);
-       }
-
-       pow.datum_job_id = datum_protocol_setup_new_job_idx(&jobs[0]);
-       pow.sjob = &jobs[0];
-       memcpy(pow.stratum_job_id, jobs[0].job_id, sizeof(pow.stratum_job_id));
-       pow.coinbase_id = 2;
-       pow.blake2b_use_time_offset = true;
-       pow.ntime = UINT64_C(0x1817161514131211);
-       pow.nonce = UINT64_C(0x0807060504030201);
-       pow.time_on_wire = UINT32_C(0x6553412f);
-       pow.version = UINT32_C(0x20000000);
-       pow.target_byte_index = jobs[0].target_pot_index;
-       pow.target_byte = 1;
-
-       // First use registers job 0 and its coinbase in remote slot 0.
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 140);
-       datum_test((msg[3] & 0x08) != 0);
-       datum_test(upk_u32le(msg, 13) == pow.version);
-       datum_test((msg[35] & DATUM_POW_RESERVED_BLAKE2B_USE_TIME_OFFSET) != 0);
-       datum_test(msg[39] == 0x03 && msg[40] == DATUM_POW_BLAKE2B);
-       datum_test(upk_u64le(msg, 41) == pow.ntime);
-       datum_test(upk_u64le(msg, 49) == pow.nonce);
-       datum_test(msg[57] == 0x04 && upk_u32le(msg, 58) == pow.time_on_wire);
-       datum_test(msg[62] == 0x01 && msg[63] == 0xa0);
-       datum_test(msg[131] == 0x02 && msg[137] == 0xc0 && msg[138] == 0xd0);
-       datum_test(datum_jobs[0].server_sjob == &jobs[0]);
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) > 0);
-       datum_test((msg[35] & DATUM_POW_RESERVED_BLAKE2B_USE_TIME_OFFSET) != 0);
-       pow.blake2b_use_time_offset = false;
-
-       // Malformed local state must not index beyond the six generated variants.
-       pow.coinbase_id = MAX_COINBASE_TYPES;
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 0);
-       pow.coinbase_id = 2;
-       pow.subsidy_only = true;
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 0);
-       pow.subsidy_only = false;
-
-       // snprintf returns the untruncated length. Ensure a long address+worker is
-       // capped to the actual bytes in the protocol username field.
-       datum_config.datum_pool_pass_workers = true;
-       memset(datum_config.mining_pool_address, 'a', sizeof(datum_config.mining_pool_address) - 1);
-       datum_config.mining_pool_address[sizeof(datum_config.mining_pool_address) - 1] = 0;
-       memset(pow.username, 'b', sizeof(pow.username) - 1);
-       pow.username[sizeof(pow.username) - 1] = 0;
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 443);
-       datum_test(msg[414] == 0 && msg[442] == 0xFE);
-       datum_config.datum_pool_pass_workers = false;
-       strcpy(datum_config.mining_pool_address, "pool");
-       pow.username[0] = 0;
-
-       // Cycle the eight protocol IDs. Assigning job 8 reuses slot 0 and wipes
-       // the remote cache so the next share must re-upload merkle and coinbase.
-       for(size_t i=1;i<MAX_DATUM_PROTOCOL_JOBS + 1;i++) {
-               jobs[i].datum_job_idx = datum_protocol_setup_new_job_idx(&jobs[i]);
-       }
-       datum_test(jobs[MAX_DATUM_PROTOCOL_JOBS].datum_job_idx == 0);
-       datum_test(datum_jobs[0].sjob == &jobs[MAX_DATUM_PROTOCOL_JOBS]);
-       datum_test(datum_jobs[0].server_sjob == NULL);
-
-       pow.sjob = &jobs[MAX_DATUM_PROTOCOL_JOBS];
-       memcpy(pow.stratum_job_id, pow.sjob->job_id, sizeof(pow.stratum_job_id));
-       pow.target_byte_index = pow.sjob->target_pot_index;
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 140);
-       datum_test(msg[62] == 0x01 && msg[63] == 0xa8);
-       datum_test(msg[131] == 0x02 && msg[137] == 0xc8 && msg[138] == 0xd8);
-       datum_test(datum_jobs[0].server_sjob == &jobs[MAX_DATUM_PROTOCOL_JOBS]);
-
-       // A delayed share for the old job must switch the remote cache back to its
-       // exact context; a following new-job share must switch it forward again.
-       pow.sjob = &jobs[0];
-       memcpy(pow.stratum_job_id, pow.sjob->job_id, sizeof(pow.stratum_job_id));
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 140);
-       datum_test(msg[63] == 0xa0 && msg[137] == 0xc0 && msg[138] == 0xd0);
-       datum_test(datum_jobs[0].server_sjob == &jobs[0]);
-       pow.sjob = &jobs[MAX_DATUM_PROTOCOL_JOBS];
-       memcpy(pow.stratum_job_id, pow.sjob->job_id, sizeof(pow.stratum_job_id));
-       datum_test(datum_protocol_pow_build_message(&pow, msg, sizeof(msg)) == 140);
-       datum_test(msg[63] == 0xa8 && msg[137] == 0xc8 && msg[138] == 0xd8);
-       datum_test(datum_jobs[0].server_sjob == &jobs[MAX_DATUM_PROTOCOL_JOBS]);
-
-       memset(datum_jobs, 0, sizeof(datum_jobs));
-       datum_protocol_next_job_idx = 0;
-       memcpy(datum_config.mining_pool_address, saved_pool_address, sizeof(saved_pool_address));
-       datum_config.datum_pool_pass_full_users = saved_pass_full_users;
-       datum_config.datum_pool_pass_workers = saved_pass_workers;
-       free(templates);
-       free(jobs);
+	static const unsigned char stripped[] = {
+		0x01, 0x00, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00,
+	};
+	static const unsigned char witnessed[] = {
+		0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00,
+	};
+	static const char zero_witness[] =
+		"01200000000000000000000000000000000000000000000000000000000000000000";
+	char output[256] = {0};
+	T_DATUM_TEMPLATE_DATA tdata = {0};
+	T_DATUM_STRATUM_JOB job = {.block_template = &tdata};
+	size_t size;
+	
+	datum_test(!datum_stratum_block_needs_witness(&job, false));
+	tdata.default_witness_commitment[0] = '1';
+	datum_test(datum_stratum_block_needs_witness(&job, false));
+	datum_test(!datum_stratum_block_needs_witness(&job, true));
+	datum_test(!datum_stratum_block_needs_witness(NULL, false));
+	
+	size = datum_stratum_coinbase_for_block_hex(
+		output, sizeof(output), stripped, sizeof(stripped), true);
+	output[size] = 0;
+	datum_test(size == (sizeof(stripped) + 36) * 2);
+	datum_test(!strncmp(output, "0100000000010102", 16));
+	datum_test(!strncmp(output + 16, zero_witness, sizeof(zero_witness) - 1));
+	datum_test(!strcmp(output + 16 + sizeof(zero_witness) - 1, "00000000"));
+	
+	memset(output, 0, sizeof(output));
+	size = datum_stratum_coinbase_for_block_hex(
+		output, sizeof(output), witnessed, sizeof(witnessed), true);
+	datum_test(size == sizeof(witnessed) * 2);
+	datum_test(!strncmp(output, "010000000001010200000000", size));
+	
+	memset(output, 0, sizeof(output));
+	size = datum_stratum_coinbase_for_block_hex(
+		output, sizeof(output), stripped, sizeof(stripped), false);
+	datum_test(size == sizeof(stripped) * 2);
+	datum_test(!strncmp(output, "01000000010200000000", size));
+	datum_test(!datum_stratum_coinbase_for_block_hex(
+		output, (sizeof(stripped) + 36) * 2 - 1, stripped, sizeof(stripped), true));
+	datum_test(!datum_stratum_coinbase_for_block_hex(
+		output, sizeof(output), stripped, 7, true));
 }
 
 static void datum_stratum_string_request_id_tests(void) {
-       T_DATUM_CLIENT_DATA client = {0};
-       T_DATUM_MINER_DATA miner = {0};
-       char authorize[] =
-               "{\"id\":\"authorize-17\",\"method\":\"mining.authorize\","
-               "\"params\":[\"hardware.worker\",\"password\"]}";
-       char authorize_numeric[] =
-               "{\"id\":18,\"method\":\"mining.authorize\","
-               "\"params\":[\"hardware.worker\",\"password\"]}";
-       char unknown[] =
-               "{\"id\":\"unknown-19\",\"method\":\"mining.unknown\",\"params\":[]}";
-       char oversized[512];
+	T_DATUM_CLIENT_DATA client = {0};
+	T_DATUM_MINER_DATA miner = {0};
+	char authorize[] =
+		"{\"id\":\"authorize-17\",\"method\":\"mining.authorize\","
+		"\"params\":[\"hardware.worker\",\"password\"]}";
+	char authorize_numeric[] =
+		"{\"id\":18,\"method\":\"mining.authorize\","
+		"\"params\":[\"hardware.worker\",\"password\"]}";
+	char unknown[] =
+		"{\"id\":\"unknown-19\",\"method\":\"mining.unknown\",\"params\":[]}";
+	char oversized[512];
+	
+	client.app_client_data = &miner;
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, authorize) == 0);
+	datum_test(miner.authorized);
+	datum_test(!strcmp(miner.last_auth_username, "hardware.worker"));
+	datum_test(client.out_buf == (int)strlen("{\"error\":null,\"id\":\"authorize-17\",\"result\":true}\n"));
+	datum_test(!memcmp(client.w_buffer,
+		"{\"error\":null,\"id\":\"authorize-17\",\"result\":true}\n", client.out_buf));
+	datum_test(miner.request_id_json[0] == 0);
+	client.out_buf = 0;
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, authorize_numeric) == 0);
+	datum_test(client.out_buf == (int)strlen("{\"error\":null,\"id\":18,\"result\":true}\n"));
+	datum_test(!memcmp(client.w_buffer,
+		"{\"error\":null,\"id\":18,\"result\":true}\n", client.out_buf));
+	client.out_buf = 0;
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, unknown) == 0);
+	datum_test(client.out_buf == (int)strlen(
+		"{\"error\":[-3,\"Method not found\",null],\"id\":\"unknown-19\",\"result\":null}\n"));
+	datum_test(!memcmp(client.w_buffer,
+		"{\"error\":[-3,\"Method not found\",null],\"id\":\"unknown-19\",\"result\":null}\n",
+		client.out_buf));
+	datum_test(miner.request_id_json[0] == 0);
+	snprintf(oversized, sizeof(oversized),
+		"{\"id\":\"%0130d\",\"method\":\"mining.authorize\",\"params\":[]}", 0);
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, oversized) == -4);
+}
 
-       client.app_client_data = &miner;
-       datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, authorize) == 0);
-       datum_test(miner.authorized);
-       datum_test(!strcmp(miner.last_auth_username, "hardware.worker"));
-       datum_test(client.out_buf == (int)strlen("{\"error\":null,\"id\":\"authorize-17\",\"result\":true}\n"));
-       datum_test(!memcmp(client.w_buffer,
-               "{\"error\":null,\"id\":\"authorize-17\",\"result\":true}\n", client.out_buf));
-       datum_test(miner.request_id_json[0] == 0);
-       client.out_buf = 0;
-       datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, authorize_numeric) == 0);
-       datum_test(client.out_buf == (int)strlen("{\"error\":null,\"id\":18,\"result\":true}\n"));
-       datum_test(!memcmp(client.w_buffer,
-               "{\"error\":null,\"id\":18,\"result\":true}\n", client.out_buf));
-       client.out_buf = 0;
-       datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, unknown) == 0);
-       datum_test(client.out_buf == (int)strlen(
-               "{\"error\":[-3,\"Method not found\",null],\"id\":\"unknown-19\",\"result\":null}\n"));
-       datum_test(!memcmp(client.w_buffer,
-               "{\"error\":[-3,\"Method not found\",null],\"id\":\"unknown-19\",\"result\":null}\n",
-               client.out_buf));
-       datum_test(miner.request_id_json[0] == 0);
-       snprintf(oversized, sizeof(oversized),
-               "{\"id\":\"%0130d\",\"method\":\"mining.authorize\",\"params\":[]}", 0);
-       datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, oversized) == -4);
+static void datum_stratum_minimum_difficulty_configure_tests(void) {
+	T_DATUM_CLIENT_DATA client = {0};
+	T_DATUM_MINER_DATA miner = {0};
+	char configure[] =
+		"{\"id\":20,\"method\":\"mining.configure\","
+		"\"params\":[[\"minimum-difficulty\"],{}]}";
+	static const char expected[] =
+		"{\"error\":null,\"id\":20,\"result\":{\"minimum-difficulty\":false}}\n";
+	
+	client.app_client_data = &miner;
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(&client, configure) == 0);
+	datum_test(client.out_buf == (int)strlen(expected));
+	datum_test(!memcmp(client.w_buffer, expected, strlen(expected)));
 }
 
 
 void datum_stratum_mod_username_tests() {
-	const char * const s_umods = "{\"x\":{\"addrA\": 0.3}, \"abc\":{\"addrB\":0.3,\"addrC\":0.3},\":)\":{\"\":0.5}}";
+	const char * const s_umods = "{\"x\":{\"addrA\": 0.3}, \"abc\":{\"addrB\":0.3,\"addrC\":0.3},\":)\":{\"\":0.5},\"a.c\":{\"addrD\":1.0}}";
 	json_error_t err;
 	json_t * const j_umods = JSON_LOADS(s_umods, &err);
 	assert(j_umods);
@@ -807,6 +1008,11 @@ void datum_stratum_mod_username_tests() {
 	datum_test(datum_stratum_mod_username(s, buf, sizeof(buf), 0x8000, modname, 2) == pool_addr);
 	datum_test(datum_stratum_mod_username(s, buf, sizeof(buf), 0xffff, modname, 2) == pool_addr);
 	
+	s = "xyz~a.c";
+	modname = &s[4];
+	res = datum_stratum_mod_username(s, buf, sizeof(buf), 0, modname, 3);
+	datum_test(0 == strcmp(res, "addrD"));
+	
 	// Intentionally overflow buf with address: we lose the worker name, but get the full address via its umod buffer
 	s = "def.ghi~x";
 	modname = &s[8];
@@ -864,9 +1070,26 @@ static void datum_stratum_password_opts_tests(void) {
 	T_DATUM_MINER_DATA m;
 	const int saved_client_min = datum_config.stratum_v1_vardiff_client_min;
 	const int saved_vardiff_min = datum_config.stratum_v1_vardiff_min;
+	const bool saved_password_difficulty = datum_config.stratum_v1_password_difficulty;
 
 	datum_config.stratum_v1_vardiff_client_min = 1024;
 	datum_config.stratum_v1_vardiff_min = 16384;
+
+	// Off unless the operator turns it on. Before this the password was discarded, and
+	// nobody knows what miners already put in it, so a password that happens to read as
+	// a request must change nothing on a Gateway that has not opted in.
+	datum_config.stratum_v1_password_difficulty = false;
+	memset(&m, 0, sizeof(m));
+	m.current_diff = 16384;
+	datum_stratum_apply_password_opts(&m, "d=8192");
+	datum_test(m.client_min_diff == 0);
+	datum_test(m.current_diff == 16384);
+	datum_stratum_apply_password_opts(&m, "fd=8192");
+	datum_test(m.client_min_diff == 0);
+	datum_test(m.current_diff == 16384);
+	datum_test(m.client_fixed_diff == false);
+
+	datum_config.stratum_v1_password_difficulty = true;
 
 	// The password miners already send. DATUM ignored it before this existed and must
 	// keep ignoring it, or every existing miner's difficulty would move on upgrade.
@@ -933,14 +1156,6 @@ static void datum_stratum_password_opts_tests(void) {
 	memset(&m, 0, sizeof(m));
 	datum_stratum_apply_password_opts(&m, "d=1048576");
 	datum_test(m.client_min_diff == 1048576);
-
-	// A client fingerprinted as needing high difficulty keeps it. That is a
-	// compatibility workaround rather than an operator preference, and
-	// stratum.fingerprint_miners already exists to turn it off.
-	memset(&m, 0, sizeof(m));
-	m.forced_high_min_diff = 524288;
-	datum_stratum_apply_password_opts(&m, "d=8192");
-	datum_test(m.client_min_diff == 524288);
 
 	// Unparseable values leave the client where it was rather than at some default.
 	memset(&m, 0, sizeof(m));
@@ -1011,6 +1226,7 @@ static void datum_stratum_password_opts_tests(void) {
 
 	datum_config.stratum_v1_vardiff_client_min = saved_client_min;
 	datum_config.stratum_v1_vardiff_min = saved_vardiff_min;
+	datum_config.stratum_v1_password_difficulty = saved_password_difficulty;
 }
 
 // A client that asked for a low difficulty has to keep it. Parsing the password is
@@ -1091,15 +1307,6 @@ static void datum_stratum_client_vardiff_floor_tests(void) {
 	stratum_update_vardiff(c, true);
 	datum_test(m->current_diff == 1024);
 
-	// and a fingerprinted client still keeps its compatibility floor on that path.
-	m->client_min_diff = 1024;
-	m->forced_high_min_diff = 524288;
-	m->share_snap_tsms = 0;
-	m->share_count_since_snap = 1;
-	m->current_diff = m->last_sent_diff = 1048576;
-	stratum_update_vardiff(c, true);
-	datum_test(m->current_diff == 524288);
-
 	free(c);
 	free(sd);
 	free(m);
@@ -1115,7 +1322,9 @@ static void datum_stratum_client_vardiff_floor_tests(void) {
  * Both are only ever seen when something is already wrong, which is exactly when a wrong
  * name or a truncated one sends someone after the wrong fault.
  */
-void datum_api_var_STRATUM_REJECT_REASONS(char *buffer, size_t buffer_size, const T_DATUM_API_DASH_VARS *vardata);
+#ifdef ENABLE_API
+bool datum_api_var_STRATUM_REJECT_REASONS(struct buf * const buf, const T_DATUM_API_DASH_VARS *vardata);
+#endif
 
 static void datum_stratum_reject_reason_tests(void) {
 	// Every reason names itself, and no two share a name
@@ -1131,68 +1340,654 @@ static void datum_stratum_reject_reason_tests(void) {
 	datum_test(!strcmp(datum_stratum_share_reject_name(DATUM_SHARE_OUTCOME_COUNT), "unknown"));
 	datum_test(!strcmp(datum_stratum_share_reject_name(60000), "unknown"));
 
+#ifdef ENABLE_API
+	// The breakdown is rendered by the dashboard, which a build without the API does not have
 	uint64_t saved[DATUM_SHARE_OUTCOME_COUNT];
 	for (unsigned int i = 0; i < DATUM_SHARE_OUTCOME_COUNT; ++i) {
 		saved[i] = stratum_client_reject_reason_count[i];
 		stratum_client_reject_reason_count[i] = 0;
 	}
 
-	char buf[256];
+	struct buf b = BUF_INIT;
 
 	// Nothing rejected yet, which is what an operator with no problem sees
-	datum_api_var_STRATUM_REJECT_REASONS(buf, sizeof(buf), NULL);
-	datum_test(!strcmp(buf, "None"));
+	datum_test(datum_api_var_STRATUM_REJECT_REASONS(&b, NULL));
+	datum_test(buf_nullterminate(&b)); // struct buf tracks a length; terminate to compare
+	datum_test(b.s && !strcmp(b.s, "None"));
 
 	// Listed worst first, so the reason to chase is the one read first
 	stratum_client_reject_reason_count[DATUM_SHARE_REJECT_STALE_WORK] = 3;
 	stratum_client_reject_reason_count[DATUM_SHARE_REJECT_DUPLICATE] = 900;
 	stratum_client_reject_reason_count[DATUM_SHARE_REJECT_ABOVE_TARGET] = 40;
-	datum_api_var_STRATUM_REJECT_REASONS(buf, sizeof(buf), NULL);
-	datum_test(!strcmp(buf, "duplicate 900, high-hash 40, stale-work 3"));
+	buf_destroy(&b);
+	datum_test(datum_api_var_STRATUM_REJECT_REASONS(&b, NULL));
+	datum_test(buf_nullterminate(&b)); // struct buf tracks a length; terminate to compare
+	datum_test(b.s && !strcmp(b.s, "duplicate 900, high-hash 40, stale-work 3"));
 
 	// A reason that has not happened is not listed at all
-	datum_test(strstr(buf, "malformed") == NULL);
+	datum_test(b.s && strstr(b.s, "malformed") == NULL);
 
-	// Every reason at once, into a buffer too small to hold them, must not leave a half
-	// written name behind: "extranonce2-si" would read as a reason that does not exist.
+	// Every reason at once is listed whole, each with its count. The page buffer grows
+	// (struct buf), so there is no truncation to guard against any more.
 	for (unsigned int i = DATUM_SHARE_ACCEPTED + 1; i < DATUM_SHARE_OUTCOME_COUNT; ++i) {
 		stratum_client_reject_reason_count[i] = 18446744073709551615ULL;
 	}
-	char small[64];
-	memset(small, 0x7f, sizeof(small));
-	datum_api_var_STRATUM_REJECT_REASONS(small, sizeof(small), NULL);
-	datum_test(memchr(small, 0, sizeof(small)) != NULL); // terminated inside the buffer
-	datum_test(strlen(small) < sizeof(small));
-	datum_test(strstr(small, "...") != NULL); // said there were more rather than cutting one
+	buf_destroy(&b);
+	datum_test(datum_api_var_STRATUM_REJECT_REASONS(&b, NULL));
+	datum_test(buf_nullterminate(&b)); // struct buf tracks a length; terminate to compare
 	for (unsigned int i = DATUM_SHARE_ACCEPTED + 1; i < DATUM_SHARE_OUTCOME_COUNT; ++i) {
 		const char * const name = datum_stratum_share_reject_name(i);
-		const char * const found = strstr(small, name);
-		if (found) {
-			// A name that appears must appear whole, with its count after it
-			datum_test(found[strlen(name)] == ' ');
-		}
+		const char * const found = b.s ? strstr(b.s, name) : NULL;
+		datum_test(found != NULL);
+		if (found) datum_test(found[strlen(name)] == ' ');
 	}
+	buf_destroy(&b);
 
 	for (unsigned int i = 0; i < DATUM_SHARE_OUTCOME_COUNT; ++i) {
 		stratum_client_reject_reason_count[i] = saved[i];
 	}
+#endif
+}
+
+// Nothing makes a miner subscribe before it authorizes, and some send authorize
+// first. Subscribe used to reset the difficulty to vardiff_min unconditionally, so a
+// password request read at authorize was lost, and fd=N was lost for good, because a
+// fixed difficulty is never varied back. Driven through the real subscribe.
+static void datum_stratum_password_before_subscribe_tests(void) {
+	const int saved_client_min = datum_config.stratum_v1_vardiff_client_min;
+	const int saved_vardiff_min = datum_config.stratum_v1_vardiff_min;
+	const bool saved_password_difficulty = datum_config.stratum_v1_password_difficulty;
+	const char * const pws[] = {"fd=65536", "d=8192", "x"};
+	const uint64_t want[] = {65536, 8192, 16384};
+
+	datum_config.stratum_v1_vardiff_client_min = 1024;
+	datum_config.stratum_v1_vardiff_min = 16384;
+	datum_config.stratum_v1_password_difficulty = true;
+
+	for (size_t i = 0; i < sizeof(pws) / sizeof(pws[0]); ++i) {
+		T_DATUM_MINER_DATA * const m = calloc(1, sizeof(T_DATUM_MINER_DATA));
+		T_DATUM_STRATUM_THREADPOOL_DATA * const sd = calloc(1, sizeof(T_DATUM_STRATUM_THREADPOOL_DATA));
+		T_DATUM_CLIENT_DATA * const c = calloc(1, sizeof(T_DATUM_CLIENT_DATA));
+		T_DATUM_THREAD_DATA * const t = calloc(1, sizeof(T_DATUM_THREAD_DATA));
+		assert(m && sd && c && t);
+		m->sdata = sd;
+		c->app_client_data = m;
+		c->datum_thread = t;
+		c->cid = 1;
+		t->app_thread_data = sd;
+
+		datum_stratum_apply_password_opts(m, pws[i]);
+		datum_test(client_mining_subscribe(c, 1, NULL) == 0);
+		datum_test(m->current_diff == want[i]);
+
+		free(t);
+		free(c);
+		free(sd);
+		free(m);
+	}
+
+	datum_config.stratum_v1_vardiff_client_min = saved_client_min;
+	datum_config.stratum_v1_vardiff_min = saved_vardiff_min;
+	datum_config.stratum_v1_password_difficulty = saved_password_difficulty;
+}
+
+// A connection to pooled work while the pool minimum (2^20) is far above the local vardiff
+// floor (1024). Set up by pool_min_open, inspected by the test, torn down by pool_min_close.
+struct pool_min_fixture {
+	T_DATUM_THREAD_DATA *thread;
+	T_DATUM_STRATUM_THREADPOOL_DATA *sdata;
+	T_DATUM_SOCKET_APP app;
+	T_DATUM_TEMPLATE_DATA tdata;
+	T_DATUM_STRATUM_JOB job;
+	T_DATUM_MINER_DATA miner;
+	T_DATUM_CLIENT_DATA *client;
+	global_config_t saved_config;
+	int saved_latest_index;
+	T_DATUM_STRATUM_JOB *saved_job;
+};
+
+// What the miner has been sent since the last call. Valid until the next send, which starts
+// the buffer over.
+static const char *pool_min_take_output(struct pool_min_fixture *f) {
+	f->client->w_buffer[f->client->out_buf] = 0;
+	f->client->out_buf = 0;
+	return f->client->w_buffer;
+}
+
+static bool pool_min_open(struct pool_min_fixture *f, bool below_pool_min) {
+	char subscribe[] = "{\"id\":1,\"method\":\"mining.subscribe\",\"params\":[]}";
+	memset(f, 0, sizeof(*f));
+	f->thread = calloc(1, sizeof(*f->thread));
+	f->sdata = calloc(1, sizeof(*f->sdata));
+	datum_test(f->thread != NULL);
+	datum_test(f->sdata != NULL);
+	if (!(f->thread && f->sdata)) {
+		free(f->thread);
+		free(f->sdata);
+		return false;
+	}
+	f->saved_config = datum_config;
+	f->saved_latest_index = global_latest_stratum_job_index;
+	f->saved_job = global_cur_stratum_jobs[0];
+	datum_stratum_test_coinbaser_locks();
+	datum_config.stratum_v1_vardiff_min = 1024;
+	datum_config.override_vardiff_min = UINT64_C(1) << 20;
+	datum_config.stratum_v1_vardiff_below_pool_min = below_pool_min;
+	datum_config.stratum_v1_max_clients_per_thread = 1;
+	datum_config.stratum_v1_vardiff_target_shares_min = 1;
+	datum_config.stratum_v1_share_stale_seconds = 60;
+	datum_config.bitcoind_work_update_seconds = 40;
+
+	f->tdata.version = 0x20000000;
+	f->tdata.height = 12345;
+	f->tdata.bits_uint = 0x1d00ffff;
+	f->tdata.txn_count = 1;
+	f->job.block_template = &f->tdata;
+	f->job.is_datum_job = true;
+	f->job.job_state = JOB_STATE_FULL_NORMAL_WAIT_COINBASER;
+	f->job.tsms = current_time_millis() - 10000;
+	strcpy(f->job.job_id, "0000000000c0de");
+	f->job.target_pot_index = 4;
+	for (int i = 0; i < MAX_COINBASE_TYPES; ++i) {
+		f->job.coinbase[i].coinb1_len = 20;
+		f->job.coinbase[i].coinb2_len = 8;
+		memset(f->job.coinbase[i].coinb1_bin, 0x11 + i, 20);
+		memset(f->job.coinbase[i].coinb2_bin, 0x22, 8);
+	}
+	global_cur_stratum_jobs[0] = &f->job;
+	global_latest_stratum_job_index = 0;
+
+	f->app.max_threads = 1;
+	f->app.max_clients_thread = 1;
+	f->thread->app = &f->app;
+	f->thread->app_thread_data = f->sdata;
+	datum_stratum_v1_socket_thread_init(f->thread);
+	datum_stratum_v1_socket_thread_loop(f->thread);
+
+	f->client = &f->thread->client_data[0];
+	f->client->datum_thread = f->thread;
+	f->client->app_client_data = &f->miner;
+	datum_stratum_v1_socket_thread_client_new(f->client);
+	datum_test(datum_stratum_v1_socket_thread_client_cmd(f->client, subscribe) == 0);
+	return true;
+}
+
+static void pool_min_close(struct pool_min_fixture *f) {
+	T_DATUM_STRATUM_DUPES * const dupes = f->sdata->dupes;
+	if (dupes) free(dupes->ptr);
+	free(dupes);
+	global_cur_stratum_jobs[0] = f->saved_job;
+	global_latest_stratum_job_index = f->saved_latest_index;
+	datum_config = f->saved_config;
+	free(f->sdata);
+	free(f->thread);
+}
+
+// The coinb1 hex a miner must be sent for the fixture's job at this committed pot, using the
+// coinbase the gateway selects for this miner.
+static void pool_min_coinb1_hex(struct pool_min_fixture *f, unsigned char pot, char *hex) {
+	unsigned char commitment[32], coinb1[39];
+	hex[0] = 0;
+	const unsigned int cbi = datum_stratum_coinbase_index(f->sdata, &f->miner, false);
+	if (cbi >= MAX_COINBASE_TYPES) return;
+	if (!datum_stratum_job_blake2b_commitment(&f->job, &f->job.coinbase[cbi], false, pot, commitment, coinb1)) return;
+	for (size_t i = 0; i < sizeof(coinb1); ++i) uchar_to_hex(&hex[i << 1], coinb1[i]);
+	hex[sizeof(coinb1) << 1] = 0;
+}
+
+void reset_vardiff_stats(T_DATUM_CLIENT_DATA *c);
+bool stratum_get_job(const T_DATUM_MINER_DATA * const m, const json_t * const job_id, T_DATUM_STRATUM_JOB ** const out_job, uint16_t * const out_job_index, bool * const out_quickdiff, bool * const out_empty_work, uint64_t * const out_job_diff, const uint8_t ** const out_job_target, unsigned char * const out_coinbase_index, T_DATUM_SHARE_OUTCOME * const out_reject);
+void stratum_update_vardiff(T_DATUM_CLIENT_DATA *c, bool no_quick);
+
+static void datum_stratum_vardiff_below_pool_min_tests(void) {
+	static struct pool_min_fixture f;
+	char coinb1_hex[128];
+	char nbits[16];
+	const char *out;
+
+	// Off (the default): the miner is raised to the pool minimum, as before.
+	if (pool_min_open(&f, false)) {
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[1048560]") != NULL);
+		datum_test(f.miner.stratum_job_diffs[0] == (UINT64_C(1) << 20));
+		datum_test(f.miner.stratum_job_commit_diffs[0] == (UINT64_C(1) << 20));
+		pool_min_coinb1_hex(&f, floorPoT(UINT64_C(1) << 20), coinb1_hex);
+		datum_test(coinb1_hex[0] && strstr(out, coinb1_hex) != NULL);
+		pool_min_close(&f);
+	}
+
+	// On: the miner is served its own floor, but the work is still committed to the pool minimum.
+	if (pool_min_open(&f, true)) {
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[1023.984375]") != NULL);
+		datum_test(strstr(out, "1048560") == NULL);
+		datum_test(f.miner.stratum_job_diffs[0] == 1024);
+		datum_test(f.miner.stratum_job_commit_diffs[0] == (UINT64_C(1) << 20));
+		pool_min_coinb1_hex(&f, floorPoT(UINT64_C(1) << 20), coinb1_hex);
+		datum_test(coinb1_hex[0] && strstr(out, coinb1_hex) != NULL);
+		// The nbits hint describes the target the miner is asked for, not the commitment.
+		snprintf(nbits, sizeof(nbits), "\"%8.8x\"", datum_blake2b_share_nbits(floorPoT(1024)));
+		datum_test(strstr(out, nbits) != NULL);
+
+		// A quickdiff that only raises the served difficulty (commitment unchanged at the pool
+		// minimum) must not resend the identical work: just the new difficulty goes out, and the
+		// miner's current job keeps its easier target so shares in flight still validate.
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[16383.75]") != NULL);
+		datum_test(strstr(out, "mining.notify") == NULL);
+		datum_test(f.miner.quickdiff_active);
+		datum_test(f.miner.stratum_job_diffs[0] == 1024);
+
+		// The next regular notify carries the new served difficulty, still committed to the minimum.
+		datum_test(send_mining_notify(f.client, false, false, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.notify") != NULL);
+		datum_test(!f.miner.quickdiff_active);
+		datum_test(f.miner.stratum_job_diffs[0] == 16384);
+		datum_test(f.miner.stratum_job_commit_diffs[0] == (UINT64_C(1) << 20));
+
+		// A quickdiff that lifts the served difficulty above the pool minimum changes the
+		// commitment, so it is new work and is sent as a quickdiff job as usual.
+		f.miner.current_diff = UINT64_C(1) << 22;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") != NULL);
+		datum_test(f.miner.quickdiff_commit_value == (UINT64_C(1) << 22));
+		pool_min_coinb1_hex(&f, floorPoT(UINT64_C(1) << 22), coinb1_hex);
+		datum_test(coinb1_hex[0] && strstr(out, coinb1_hex) != NULL);
+		pool_min_close(&f);
+	}
+
+	// A quickdiff while a newer job is still on its way to the miner (paced, or held for the
+	// coinbaser) sends only the new difficulty. The newer job then arrives once, as a regular
+	// job at that difficulty, and the job the miner holds keeps its target for shares in flight.
+	if (pool_min_open(&f, true)) {
+		static T_DATUM_STRATUM_JOB newer;
+		T_DATUM_STRATUM_JOB * const saved_slot = global_cur_stratum_jobs[1];
+		(void)pool_min_take_output(&f);
+		newer = f.job;
+		newer.global_index = 1;
+		global_cur_stratum_jobs[1] = &newer;
+		f.sdata->cur_stratum_job = &newer;
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[16383.75]") != NULL);
+		datum_test(strstr(out, "mining.notify") == NULL);
+		datum_test(f.miner.quickdiff_active);
+		datum_test(f.miner.last_sent_stratum_job_index == 0);
+		datum_test(f.miner.stratum_job_diffs[0] == 1024);
+		datum_test(f.miner.stratum_job_diffs[1] == 0);
+		datum_test(send_mining_notify(f.client, false, false, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.notify") != NULL);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") == NULL);
+		datum_test(!f.miner.quickdiff_active);
+		datum_test(f.miner.last_sent_stratum_job_index == 1);
+		datum_test(f.miner.stratum_job_diffs[1] == 16384);
+		datum_test(f.miner.stratum_job_commit_diffs[1] == (UINT64_C(1) << 20));
+		datum_test(f.miner.stratum_job_diffs[0] == 1024);
+		global_cur_stratum_jobs[1] = saved_slot;
+		pool_min_close(&f);
+	}
+	
+	// The same holds whatever the difficulties: with the setting off, and with it on once the
+	// served difficulty is above the pool minimum, a quickdiff copy of a job still pending
+	// would be the same work as the regular job the pacing loop sends after it.
+	for (int below = 0; below <= 1; ++below) {
+		static T_DATUM_STRATUM_JOB newer;
+		T_DATUM_STRATUM_JOB * const saved_slot = global_cur_stratum_jobs[1];
+		if (!pool_min_open(&f, below)) continue;
+		(void)pool_min_take_output(&f);
+		const uint64_t held = f.miner.stratum_job_diffs[0];
+		newer = f.job;
+		newer.global_index = 1;
+		global_cur_stratum_jobs[1] = &newer;
+		f.sdata->cur_stratum_job = &newer;
+		f.miner.current_diff = UINT64_C(1) << 22;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.set_difficulty") != NULL);
+		datum_test(strstr(out, "mining.notify") == NULL);
+		datum_test(f.miner.quickdiff_active);
+		datum_test(f.miner.last_sent_stratum_job_index == 0);
+		datum_test(f.miner.stratum_job_diffs[0] == held);
+		datum_test(send_mining_notify(f.client, false, false, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.notify") != NULL);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") == NULL);
+		datum_test(!f.miner.quickdiff_active);
+		datum_test(f.miner.last_sent_stratum_job_index == 1);
+		datum_test(f.miner.stratum_job_diffs[1] == (UINT64_C(1) << 22));
+		datum_test(f.miner.stratum_job_commit_diffs[1] == (UINT64_C(1) << 22));
+		global_cur_stratum_jobs[1] = saved_slot;
+		pool_min_close(&f);
+	}
+	
+	// Solo work too: a quickdiff for a job still pending sends only the difficulty, and the job
+	// arrives once, as a regular job at the new difficulty.
+	if (pool_min_open(&f, true)) {
+		static T_DATUM_STRATUM_JOB newer;
+		T_DATUM_STRATUM_JOB * const saved_slot = global_cur_stratum_jobs[1];
+		(void)pool_min_take_output(&f);
+		f.job.is_datum_job = false;
+		newer = f.job;
+		newer.global_index = 1;
+		global_cur_stratum_jobs[1] = &newer;
+		f.sdata->cur_stratum_job = &newer;
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.set_difficulty") != NULL);
+		datum_test(strstr(out, "mining.notify") == NULL);
+		datum_test(f.miner.quickdiff_active);
+		datum_test(send_mining_notify(f.client, false, false, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.notify") != NULL);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") == NULL);
+		datum_test(f.miner.last_sent_stratum_job_index == 1);
+		datum_test(f.miner.stratum_job_diffs[1] == 16384);
+		datum_test(f.miner.stratum_job_commit_diffs[1] == 16384);
+		global_cur_stratum_jobs[1] = saved_slot;
+		pool_min_close(&f);
+	}
+	
+	// When the pool minimum has changed since the miner's job was sent, the work that would go
+	// out now differs from what it holds, so a served-only quickdiff is still a Q job, committed
+	// to the new minimum. The entries for the miner's in-flight shares are left alone.
+	if (pool_min_open(&f, true)) {
+		(void)pool_min_take_output(&f);
+		datum_config.override_vardiff_min = UINT64_C(1) << 21;
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") != NULL);
+		datum_test(f.miner.quickdiff_commit_value == (UINT64_C(1) << 21));
+		datum_test(f.miner.quickdiff_value == 16384);
+		pool_min_coinb1_hex(&f, floorPoT(UINT64_C(1) << 21), coinb1_hex);
+		datum_test(coinb1_hex[0] && strstr(out, coinb1_hex) != NULL);
+		datum_test(f.miner.stratum_job_diffs[0] == 1024);
+		datum_test(f.miner.stratum_job_commit_diffs[0] == (UINT64_C(1) << 20));
+		pool_min_close(&f);
+	}
+	
+	// After a subsidy-only (new block) job, a served-only quickdiff sends new work instead of
+	// leaving the miner on the empty version until the next regular notify.
+	if (pool_min_open(&f, true)) {
+		(void)pool_min_take_output(&f);
+		f.job.subsidy_only_coinbase = f.job.coinbase[0];
+		f.job.subsidy_only_coinbase.coinb2_bin[0] ^= 0xaa;
+		datum_test(send_mining_notify(f.client, true, false, true) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"N") != NULL);
+		datum_test(f.miner.last_sent_subsidy_only);
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "mining.notify") != NULL);
+		datum_test(!f.miner.last_sent_subsidy_only);
+		pool_min_close(&f);
+	}
+
+	// Between a new block's subsidy-only blast and the full one, a served-only quickdiff would
+	// send the same subsidy-only work again, so it sends only the difficulty. Pooled, a job
+	// whose coinbaser is not in yet gets the subsidy-only coinbase.
+	if (pool_min_open(&f, true)) {
+		const int saved_active = atomic_load(&datum_protocol_client_active);
+		unsigned char notice[36] = {DATUM_ABW_DRAFT_REVISION, DATUM_ABW_ASSIGNMENT_ACTIVE, 0, 0x5a};
+		notice[35] = 0xFE;
+		(void)pool_min_take_output(&f);
+		datum_protocol_abw_reset();
+		datum_test(datum_protocol_abw_assignment_notice(sizeof(notice), notice));
+		atomic_store(&datum_protocol_client_active, 3);
+		datum_test(datum_protocol_is_active());
+		f.job.subsidy_only_coinbase = f.job.coinbase[0];
+		f.job.subsidy_only_coinbase.coinb2_bin[0] ^= 0xaa;
+		f.job.is_new_block = true;
+		f.job.need_coinbaser = true;
+		f.job.tsms = f.sdata->loop_tsms;
+		f.sdata->full_coinbase_ready = false;
+		datum_test(send_mining_notify(f.client, true, false, true) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"N") != NULL);
+		datum_test(f.miner.last_sent_subsidy_only);
+		datum_test(datum_stratum_coinbase_index(f.sdata, &f.miner, false) == DATUM_COINBASE_ID_EMPTY);
+		f.miner.current_diff = 16384;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[16383.75]") != NULL);
+		datum_test(strstr(out, "mining.notify") == NULL);
+		datum_test(f.miner.quickdiff_active);
+		atomic_store(&datum_protocol_client_active, saved_active);
+		datum_protocol_abw_reset();
+		pool_min_close(&f);
+	}
+	
+	// Off: quickdiff behaves exactly as before (the commitment always moves with it).
+	if (pool_min_open(&f, false)) {
+		(void)pool_min_take_output(&f);
+		f.miner.current_diff = UINT64_C(1) << 22;
+		datum_test(send_mining_notify(f.client, true, true, false) == 0);
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"mining.notify\",\"params\":[\"Q") != NULL);
+		pool_min_close(&f);
+	}
+
+	// With password difficulty on, a rig that asks for d=65536 (what Pickhash sends: the rig's
+	// optimal minimum on MRR) is served exactly that, while its work stays committed to the
+	// pool minimum. With the option off, the pool minimum overrides the request, as before.
+	for (int below = 0; below <= 1; ++below) {
+		char authorize[160];
+		snprintf(authorize, sizeof(authorize), "{\"id\":2,\"method\":\"mining.authorize\",\"params\":[\"w\",\"d=65536\"]}");
+		if (!pool_min_open(&f, below)) continue;
+		datum_config.stratum_v1_password_difficulty = true;
+		(void)pool_min_take_output(&f);
+		datum_test(datum_stratum_v1_socket_thread_client_cmd(f.client, authorize) == 0);
+		out = pool_min_take_output(&f);
+		if (below) {
+			datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[65535]") != NULL);
+			datum_test(f.miner.stratum_job_diffs[0] == 65536);
+		} else {
+			datum_test(strstr(out, "\"mining.set_difficulty\",\"params\":[65535]") == NULL);
+			datum_test(f.miner.stratum_job_diffs[0] == (UINT64_C(1) << 20));
+		}
+		datum_test(f.miner.stratum_job_commit_diffs[0] == (UINT64_C(1) << 20));
+		pool_min_close(&f);
+	}
+
+	// datum.capabilities reports the features this Gateway has, and whether each is on.
+	for (int below = 0; below <= 1; ++below) {
+		char caps[] = "{\"id\":7,\"method\":\"datum.capabilities\",\"params\":[]}";
+		if (!pool_min_open(&f, below)) continue;
+		datum_config.stratum_v1_password_difficulty = !below;
+		(void)pool_min_take_output(&f);
+		datum_test(datum_stratum_v1_socket_thread_client_cmd(f.client, caps) == 0);
+		out = pool_min_take_output(&f);
+		json_error_t err;
+		json_t * const reply = json_loads(out, JSON_DISABLE_EOF_CHECK, &err);
+		datum_test(reply != NULL);
+		json_t * const result = reply ? json_object_get(reply, "result") : NULL;
+		json_t * const feats = result ? json_object_get(result, "features") : NULL;
+		datum_test(reply && json_integer_value(json_object_get(reply, "id")) == 7);
+		datum_test(feats && json_is_true(json_object_get(feats, "reject_tls_probe")));
+		datum_test(feats && json_is_boolean(json_object_get(feats, "vardiff_below_pool_min")) &&
+			json_boolean_value(json_object_get(feats, "vardiff_below_pool_min")) == (bool)below);
+		datum_test(feats && json_boolean_value(json_object_get(feats, "password_difficulty")) == !below);
+		datum_test(result && !strcmp(json_string_value(json_object_get(result, "algo")) ?: "", "blake2b"));
+		datum_test(result && json_is_integer(json_object_get(result, "pool_min_diff")));
+		json_decref(reply);
+		pool_min_close(&f);
+	}
+
+	// Vardiff measures the difficulty now served. Seen live: shares from a job at the old,
+	// easier difficulty, counted after a step up, made a quickdiff jump 16384 -> 262144.
+	if (pool_min_open(&f, true)) {
+		T_DATUM_MINER_DATA * const m = &f.miner;
+		(void)pool_min_take_output(&f);
+		// Sending a new difficulty starts the measurement over.
+		m->share_count_since_snap = 250;
+		m->share_count_old_diff_since_snap = 3;
+		m->current_diff = 16384;
+		datum_test(send_mining_set_difficulty(f.client) == 0);
+		datum_test(m->share_count_since_snap == 0 && m->share_count_old_diff_since_snap == 0);
+		// A share from an older, easier job is accepted but not counted toward the rate.
+		datum_stratum_count_vardiff_share(m, 8192);
+		datum_test(m->share_count_since_snap == 0 && m->share_count_old_diff_since_snap == 1);
+		datum_stratum_count_vardiff_share(m, 16384);
+		datum_test(m->share_count_since_snap == 1 && m->share_diff_since_snap == 16384);
+		// Nine quick old-job shares cannot trigger a quickdiff.
+		reset_vardiff_stats(f.client);
+		m->share_snap_tsms = m->sdata->loop_tsms - 2000;
+		for (int i = 0; i < 9; ++i) datum_stratum_count_vardiff_share(m, 8192);
+		stratum_update_vardiff(f.client, false);
+		datum_test(m->current_diff == 16384);
+		// Over a minute with only old-job shares is not silence: no step down, but the
+		// count is cleared, so it buys one minute at most.
+		m->share_snap_tsms = m->sdata->loop_tsms - 70000;
+		stratum_update_vardiff(f.client, true);
+		datum_test(m->current_diff == 16384);
+		datum_test(m->share_count_old_diff_since_snap == 0);
+		// A miner that then finds nothing at all is stepped down a minute later, as before
+		// (seen in review: a single in-flight old share used to block this indefinitely).
+		m->share_snap_tsms = m->sdata->loop_tsms - 70000;
+		stratum_update_vardiff(f.client, true);
+		datum_test(m->current_diff == 8192);
+		m->current_diff = m->last_sent_diff = 16384;
+		// A minute of true silence still steps down, as before.
+		reset_vardiff_stats(f.client);
+		m->share_snap_tsms = m->sdata->loop_tsms - 70000;
+		stratum_update_vardiff(f.client, true);
+		datum_test(m->current_diff == 8192);
+		pool_min_close(&f);
+	}
+
+	// Credit: a share is credited at the difficulty now served when it meets it (a miner that
+	// applied a new set_difficulty while still on the older job), otherwise at the job's.
+	{
+		uint8_t t_old[32], t_new[32];
+		datum_test(datum_blake2b_share_target(t_old, floorPoT(1024)));
+		datum_test(datum_blake2b_share_target(t_new, floorPoT(16384)));
+		datum_test(datum_stratum_share_credit_diff(t_new, 1024, 16384) == 16384);
+		// Missing the served target: accepted, credited at nothing (unbiased; see the helper).
+		datum_test(datum_stratum_share_credit_diff(t_old, 1024, 16384) == 0);
+		datum_test(datum_stratum_share_credit_diff(t_new, 16384, 1024) == 16384);
+	}
+
+	// A quickdiff (Q) share is only for the job its quickdiff notify was sent for. The job lookup
+	// still resolves a Q share for another job, so client_mining_submit can try it as a block
+	// before refusing it; datum_stratum_quickdiff_for_job is what refuses it.
+	if (pool_min_open(&f, true)) {
+		char qid[40];
+		T_DATUM_STRATUM_JOB *jout = NULL;
+		uint16_t jidx = 0;
+		bool q = false, empty = false;
+		uint64_t jdiff = 0;
+		const uint8_t *jtarget = NULL;
+		unsigned char cbi = 0;
+		T_DATUM_SHARE_OUTCOME rej;
+		snprintf(qid, sizeof(qid), "Q%s%2.2x", f.job.job_id, (unsigned)datum_stratum_coinbase_index(f.sdata, &f.miner, false));
+		json_t * const jid = json_string(qid);
+		f.miner.quickdiff_value = 4096;
+		f.miner.quickdiff_job_index = 7;
+		datum_test(stratum_get_job(&f.miner, jid, &jout, &jidx, &q, &empty, &jdiff, &jtarget, &cbi, &rej) && q && jidx == 0);
+		datum_test(!datum_stratum_quickdiff_for_job(&f.miner, jidx));
+		f.miner.quickdiff_job_index = 0;
+		datum_test(stratum_get_job(&f.miner, jid, &jout, &jidx, &q, &empty, &jdiff, &jtarget, &cbi, &rej) && q && jdiff == 4096);
+		datum_test(datum_stratum_quickdiff_for_job(&f.miner, jidx));
+		f.miner.quickdiff_value = 0;
+		datum_test(!datum_stratum_quickdiff_for_job(&f.miner, jidx));
+		json_decref(jid);
+		pool_min_close(&f);
+	}
+
+	// A fixed difficulty (fd=) keeps the pool minimum as its floor even with the option on:
+	// with vardiff off, nothing else would stop a fixed low difficulty becoming a flood.
+	if (pool_min_open(&f, true)) {
+		(void)pool_min_take_output(&f);
+		f.miner.client_fixed_diff = true;
+		datum_test(send_mining_notify(f.client, false, false, false) == 0);
+		datum_test(f.miner.stratum_job_diffs[0] == (UINT64_C(1) << 20));
+		pool_min_close(&f);
+	}
+
+	// Forwarding: only a share meeting the committed target goes to the pool.
+	uint8_t served[32], committed[32];
+	datum_test(datum_blake2b_share_target(served, floorPoT(1024)));
+	datum_test(datum_blake2b_share_target(committed, floorPoT(UINT64_C(1) << 20)));
+	datum_test(datum_stratum_share_forwardable(committed, 1024, UINT64_C(1) << 20));
+	datum_test(!datum_stratum_share_forwardable(served, 1024, UINT64_C(1) << 20));
+	// With no split (commit == served), every accepted share is forwarded, as before.
+	datum_test(datum_stratum_share_forwardable(served, 1024, 1024));
+	datum_test(datum_stratum_share_forwardable(served, 1024, 0));
+	
+	// A kept share the pool would take no share for is answered as a forwarded one would be:
+	// stale-work for a disclosed assignment, unknown-work for none. Forwarded and local
+	// shares are left to the caller.
+	if (pool_min_open(&f, true)) {
+		(void)pool_min_take_output(&f);
+		datum_test(datum_stratum_refuse_kept_share(f.client, 9, DATUM_SHARE_ROUTE_STALE, 1024));
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"error\":[21,\"stale-work\",null]") != NULL);
+		datum_test(f.miner.last_reject_reason == DATUM_SHARE_REJECT_STALE_WORK);
+		datum_test(datum_stratum_refuse_kept_share(f.client, 9, DATUM_SHARE_ROUTE_REFUSE, 1024));
+		out = pool_min_take_output(&f);
+		datum_test(strstr(out, "\"error\":[20,\"unknown-work\",null]") != NULL);
+		datum_test(f.miner.last_reject_reason == DATUM_SHARE_REJECT_POOL_SUBMIT);
+		datum_test(f.miner.share_count_rejected == 2);
+		datum_test(!datum_stratum_refuse_kept_share(f.client, 9, DATUM_SHARE_ROUTE_FORWARD, 1024));
+		datum_test(!datum_stratum_refuse_kept_share(f.client, 9, DATUM_SHARE_ROUTE_LOCAL, 1024));
+		out = pool_min_take_output(&f);
+		datum_test(out[0] == 0);
+		datum_test(f.miner.share_count_rejected == 2);
+		pool_min_close(&f);
+	}
+	
+	// Routing: a share meeting the commitment is forwarded and one below it is kept local,
+	// unless the pool would refuse any share for the job, as under anti-withholding without an
+	// assignment. Then it is refused here too, as it would have been when forwarded.
+	{
+		static T_DATUM_TEMPLATE_DATA rt;
+		static T_DATUM_STRATUM_JOB rj;
+		memset(&rt, 0, sizeof(rt));
+		memset(&rj, 0, sizeof(rj));
+		rj.block_template = &rt;
+		rj.is_datum_job = true;
+		datum_test(datum_stratum_share_route(&rj, committed, 1024, UINT64_C(1) << 20) == DATUM_SHARE_ROUTE_FORWARD);
+		datum_test(datum_stratum_share_route(&rj, served, 1024, UINT64_C(1) << 20) == DATUM_SHARE_ROUTE_LOCAL);
+		datum_test(datum_stratum_share_route(&rj, served, 1024, 1024) == DATUM_SHARE_ROUTE_FORWARD);
+		rt.abw_enabled = true;
+		datum_test(datum_stratum_share_route(&rj, served, 1024, UINT64_C(1) << 20) == DATUM_SHARE_ROUTE_REFUSE);
+		// A share meeting the commitment, as every block does, is never answered as a kept
+		// share, even for a job the pool would take no share for: it goes to
+		// datum_protocol_pow_submit, which answers it.
+		datum_test(datum_stratum_share_route(&rj, committed, 1024, UINT64_C(1) << 20) == DATUM_SHARE_ROUTE_FORWARD);
+		rj.is_datum_job = false;
+		datum_test(datum_stratum_share_route(&rj, served, 1024, UINT64_C(1) << 20) == DATUM_SHARE_ROUTE_LOCAL);
+	}
 }
 
 void datum_stratum_tests(void) {
+	datum_stratum_vardiff_below_pool_min_tests();
 	datum_stratum_reject_reason_tests();
 	datum_stratum_password_opts_tests();
+	datum_stratum_password_before_subscribe_tests();
 	datum_stratum_client_vardiff_floor_tests();
 	datum_stratum_mod_username_tests();
+	datum_stratum_minimum_difficulty_configure_tests();
 	datum_stratum_string_request_id_tests();
-	datum_gbt_header_fields_tests();
-	datum_gbt_rules_blake2b_tests();
-    datum_blake2b_coinbase_limit_tests();
-    datum_blake2b_client_pot_commitment_tests();
-    datum_blake2b_refresh_time_offset_tests();
-    datum_block_coinbase_witness_tests();
-    datum_blake2b_share_ntime_tests();
-    datum_pow_blake2b_vector_tests();
-    datum_pow_response_large_difficulty_test();
-    datum_pow_sia_dupe_tests();
-    datum_pow_recycled_protocol_job_test();
+	datum_blake2b_coinbase_selection_tests();
+	datum_stratum_coinbaser_ready_tests();
+	datum_stratum_new_thread_job_tests();
+	datum_stratum_new_thread_empty_work_tests();
+	datum_blake2b_h_not_zero_tests();
+	datum_stratum_extranonce2_zero_extend_unit_tests();
+	datum_blake2b_extranonce2_zero_extend_tests();
+	datum_stratum_extranonce2_size_tests();
+	datum_blake2b_client_pot_commitment_tests();
+	datum_blake2b_unmasked_block_tests();
+	datum_stratum_abw_block_request_tests();
+	datum_blake2b_refresh_time_offset_tests();
+	datum_block_coinbase_witness_tests();
 }

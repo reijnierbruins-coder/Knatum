@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 
-project(DATUM VERSION 0.4.1 LANGUAGES C)
+project(DATUM VERSION 0.5.0 LANGUAGES C)
 
 # Enable C23 if supported, else fall back to C11 for compatibility
 if(CMAKE_VERSION VERSION_LESS "3.21")
@@ -19,14 +19,20 @@ include(GNUInstallDirs)
 
 add_executable(datum_gateway
 	src/datum_blocktemplates.c
+	src/datum_blocktemplates_tests.c
 	src/datum_coinbaser.c
+	src/datum_coinbaser_tests.c
 	src/datum_conf.c
 	src/datum_conf_tests.c
 	src/datum_gateway.c
 	src/datum_jsonrpc.c
 	src/datum_logger.c
+	src/datum_parent_fetch.c
+	src/datum_parent_fetch_tests.c
 	src/datum_pow.c
+	src/datum_pow_tests.c
 	src/datum_protocol.c
+	src/datum_protocol_tests.c
 	src/datum_queue.c
 	src/datum_sockets.c
 	src/datum_stratum.c
@@ -34,6 +40,7 @@ add_executable(datum_gateway
 	src/datum_stratum_dupes_tests.c
 	src/datum_stratum_tests.c
 	src/datum_submitblock.c
+	src/datum_submitblock_tests.c
 	src/datum_utils.c
 	src/datum_utils_tests.c
 	src/thirdparty_base58.c

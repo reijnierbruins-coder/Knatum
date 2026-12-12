@@ -3,14 +3,14 @@
  * DATUM Gateway
  * Decentralized Alternative Templates for Universal Mining
  *
- * This file is part of OCEAN's Bitcoin mining decentralization
+ * This file is part of CONVOY's Bitcoin mining decentralization
  * project, DATUM.
  *
- * https://ocean.xyz
+ * https://convoy.xyz
  *
  * ---
  *
- * Copyright (c) 2024-2025 Bitcoin Ocean, LLC & Jason Hughes
+ * Copyright (c) 2024-2026 Bitcoin Ocean, LLC, Jason Hughes, and individual contributors
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -46,6 +46,7 @@
 #include <string.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <sys/time.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -57,14 +58,14 @@
 
 const char *level_text[] = { "  ALL", "DEBUG", " INFO", " WARN", "ERROR", "FATAL" };
 
-volatile bool datum_logger_initialized = false;
+atomic_bool datum_logger_initialized = false;
 volatile bool log_reopen_signal = false;
 
 // configurable options
 bool log_to_file = false;
 bool log_to_console = true;
-int log_level_console = DLOG_LEVEL_INFO;
-int log_level_file = DLOG_LEVEL_ALL;
+enum datum_loglevel log_level_console = DLOG_LEVEL_INFO;
+enum datum_loglevel log_level_file = DLOG_LEVEL_ALL;
 bool log_calling_function = true;
 bool log_to_stderr = false;
 bool log_rotate_daily = true;
@@ -85,6 +86,12 @@ uint64_t dlog_queue_version[2] = { 0, 10 };
 int msg_buf_idx[2] = { 0, 0 };
 char *msg_buffer[2] = { NULL, NULL };
 
+static inline enum datum_loglevel datum_logger_clamp_loglevel(int level) {
+	if (level < 0) return 0;
+	if (level > DLOG_LEVEL_FATAL) return DLOG_LEVEL_FATAL;
+	return level;
+}
+
 void datum_logger_config(
 	bool clog_to_file,
 	bool clog_to_console,
@@ -97,22 +104,16 @@ void datum_logger_config(
 ) {
 	log_to_file = clog_to_file;
 	log_to_console = clog_to_console;
-	log_level_console = clog_level_console;
-	log_level_file = clog_level_file;
+	log_level_console = datum_logger_clamp_loglevel(clog_level_console);
+	log_level_file = datum_logger_clamp_loglevel(clog_level_file);
 	log_calling_function = clog_calling_function;
 	log_to_stderr = clog_to_stderr;
 	log_rotate_daily = clog_rotate_daily;
 	strncpy(log_file, clog_file, 1023);
 	log_file[1023] = 0;
-	
-	if (log_level_console < 0) log_level_console = 0;
-	if (log_level_console > DLOG_LEVEL_FATAL) log_level_console = DLOG_LEVEL_FATAL;
-	
-	if (log_level_file < 0) log_level_file = 0;
-	if (log_level_file > DLOG_LEVEL_FATAL) log_level_file = DLOG_LEVEL_FATAL;
 }
 
-int datum_logger_queue_msg(const char *func, int level, const char *format, ...) {
+int datum_logger_queue_msg(const char *func, enum datum_loglevel level, const char *format, ...) {
 	int buffer_id, i;
 	uint64_t buffer_version;
 	DLOG_MSG *msg = NULL;
@@ -133,7 +134,7 @@ int datum_logger_queue_msg(const char *func, int level, const char *format, ...)
 	if (level > 5) level = 5;
 	if (level < 0) level = 0;
 	
-	if (__builtin_expect(!datum_logger_initialized,0)) {
+	if (__builtin_expect(!atomic_load_explicit(&datum_logger_initialized, memory_order_acquire), 0)) {
 		// not initialized yet, so we're just going to print this to console with default settings
 		if ((log_to_console) && (level >= log_level_console)) {
 			va_start(args, format);
@@ -260,38 +261,11 @@ void * datum_logger_thread(void *ptr) {
 	DLOG_MSG *msg;
 	char time_buffer[20];
 	char log_line[1200];
-	FILE *log_handle = NULL;
+	FILE *log_handle = ptr;  // opened by datum_logger_init()
 	time_t next_log_rotate = get_midnight_timestamp();
 	time_t log_file_opened = time(NULL);
 	
-	msg_buffer[0] = calloc((DLOG_MSG_BUF_SIZE * 2) + (1024*8),1);
-	if (!msg_buffer[0]) {
-		DLOG(DLOG_LEVEL_FATAL, "Could not allocate memory for logger queue!");
-		panic_from_thread(__LINE__);
-	}
-	// split the allocation in half for the double buffering
-	msg_buffer[1] = &msg_buffer[0][DLOG_MSG_BUF_SIZE + (1024*4)];
-	
-	dlog_queue_max_entries = (DLOG_MSG_BUF_SIZE / sizeof(DLOG_MSG)) - 1;
-	if (dlog_queue_max_entries < 1024) dlog_queue_max_entries = 1024;
-	dlog_queue[0] = calloc(dlog_queue_max_entries * 2 * sizeof(DLOG_MSG),1);
-	if (!dlog_queue[0]) {
-		DLOG(DLOG_LEVEL_FATAL, "Could not allocate memory for logger queue list!");
-		panic_from_thread(__LINE__);
-	}
-	dlog_queue[1] = &dlog_queue[0][dlog_queue_max_entries];
-	
-	if ((log_to_file) && (log_file[0] != 0)) {
-		log_handle = fopen(log_file,"a");
-		if (!log_handle) {
-			DLOG(DLOG_LEVEL_FATAL, "Could not open log file (%s): %s!", log_file, strerror(errno));
-			panic_from_thread(__LINE__);
-		}
-	}
-	
-	// alert the masses.
-	datum_logger_initialized = true;
-	
+	atomic_store_explicit(&datum_logger_initialized, true, memory_order_release);
 	DLOG(DLOG_LEVEL_DEBUG, "Logging thread started! (Approximately %d MB of RAM allocated for up to %d entries per cycle)", (DLOG_MSG_BUF_SIZE * 4)/1024/1024, dlog_queue_max_entries);
 	lflush = 0;
 	
@@ -462,8 +436,41 @@ int datum_logger_init(void) {
 	}
 	
 	pthread_t pthread_datum_logger_thread;
+	FILE *log_handle = NULL;
 	
-	pthread_create(&pthread_datum_logger_thread, NULL, datum_logger_thread, NULL);
+	// Set the queue and the log file up here, before the writer thread
+	// exists, so a message logged right after init has somewhere to go.
+	msg_buffer[0] = calloc((DLOG_MSG_BUF_SIZE * 2) + (1024*8),1);
+	if (!msg_buffer[0]) {
+		DLOG(DLOG_LEVEL_FATAL, "Could not allocate memory for logger queue!");
+		return -1;
+	}
+	// split the allocation in half for the double buffering
+	msg_buffer[1] = &msg_buffer[0][DLOG_MSG_BUF_SIZE + (1024*4)];
+	
+	dlog_queue_max_entries = (DLOG_MSG_BUF_SIZE / sizeof(DLOG_MSG)) - 1;
+	if (dlog_queue_max_entries < 1024) dlog_queue_max_entries = 1024;
+	dlog_queue[0] = calloc(dlog_queue_max_entries * 2 * sizeof(DLOG_MSG),1);
+	if (!dlog_queue[0]) {
+		DLOG(DLOG_LEVEL_FATAL, "Could not allocate memory for logger queue list!");
+		return -1;
+	}
+	dlog_queue[1] = &dlog_queue[0][dlog_queue_max_entries];
+	
+	if ((log_to_file) && (log_file[0] != 0)) {
+		log_handle = fopen(log_file,"a");
+		if (!log_handle) {
+			DLOG(DLOG_LEVEL_FATAL, "Could not open log file (%s): %s!", log_file, strerror(errno));
+			return -1;
+		}
+	}
+	
+	const int result = datum_thread_create(&pthread_datum_logger_thread, datum_logger_thread, log_handle);
+	if (result != 0) {
+		DLOG_FATAL("datum_logger_init: pthread_create failed with code %d", result);
+		return -1;
+	}
+	atomic_store_explicit(&datum_logger_initialized, true, memory_order_release);
 	
 	return 0;
 }
