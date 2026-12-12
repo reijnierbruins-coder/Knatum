@@ -1,10 +1,33 @@
 name: Knatum standalone build (manual only)
 on:
+  push:
+    branches: [feature/fully-standalone-knettermans]
+    paths:
+      - ".github/workflows/knatum-build.yml"
+      - "knatum-knots/**"
+      - "knettermans-knots/**"
+      - "knettermans-datum/**"
+      - "knettermans-knatum/**"
+      - "knatum-web/**"
+      - "scripts/**"
+      - "umbrel-app-store.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/knatum-build.yml"
+      - "knatum-knots/**"
+      - "knettermans-knots/**"
+      - "knettermans-datum/**"
+      - "knettermans-knatum/**"
+      - "knatum-web/**"
+      - "scripts/**"
+      - "umbrel-app-store.yml"
   workflow_dispatch:
     inputs:
       confirm_release:
-        description: "Type BUILD to build and publish images"
-        required: true
+        description: "Type BUILD only when you want to publish the images"
+        required: false
+        default: "NO"
         type: string
 
 concurrency:
@@ -275,7 +298,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD'
     needs: validate
     # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
     # Pin this browser-test job to the supported Ubuntu 24.04 runner.
