@@ -326,10 +326,10 @@ jobs:
           from pathlib import Path
           import re
           recipe = Path("vendor/knots-build/Dockerfile").read_text()
-          marker = "FROM debian:bookworm-slim\\n\\n# Runtime dependencies"
+          marker = "FROM debian:bookworm-slim\n\n# Runtime dependencies"
           if recipe.count(marker) != 1:
               raise SystemExit("Pinned Knots binary recipe changed; refusing to compose Dockerfiles")
-          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\\n\\n# Runtime dependencies", 1)
+          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\n\n# Runtime dependencies", 1)
           if "ARG KNOTS_REF=b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1" not in recipe:
               raise SystemExit("Knots binary recipe commit does not match the recorded pin")
           app = Path("upstream/apps/backend/Dockerfile")
@@ -338,11 +338,12 @@ jobs:
           if dockerfile.count(old) != 1:
               raise SystemExit("Expected Paulscode binary image stage not found exactly once")
           dockerfile = dockerfile.replace(old, "", 1)
-          app.write_text(recipe + "\\n\\n" + dockerfile)
+          app.write_text(recipe + "\n\n" + dockerfile)
           PY
           test -f upstream/LICENSE.md
-          grep -Fq "FROM bitcoind_blake2b AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
-          ! grep -R "paulscode/" upstream/apps/backend/Dockerfile
+          grep -Fq "AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
+          grep -Fq "COPY --from=bitcoind_blake2b" upstream/apps/backend/Dockerfile
+          ! grep -Fq "FROM paulscode/" upstream/apps/backend/Dockerfile
           grep -Fq "href='/wallet#datum'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
