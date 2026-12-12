@@ -90,7 +90,7 @@ jobs:
           datum_manifest = yaml.safe_load(Path("knettermans-datum/umbrel-app.yml").read_text())
           assert manifest["icon"] == knots_manifest["icon"], "Knatum and Knettermans Knots must share the same Store pictogram"
           assert manifest["gallery"][0] == knots_manifest["icon"], "Knatum gallery must use the shared Knots pictogram"
-          raw_base = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/"
+          raw_base = "https://raw.githubusercontent.com/knettermangh/umbrel/main/"
           assert knots_manifest["icon"] == raw_base + "Knots%20Pictogram%20.jpg"
           assert datum_manifest["icon"] == raw_base + "Datum%20Pictogram.jpg"
           assert manifest["icon"] == knots_manifest["icon"]
@@ -378,7 +378,7 @@ jobs:
           sbom: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || ((github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD' || github.ref == 'refs/heads/main') && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
@@ -475,7 +475,7 @@ jobs:
           test -n "$version"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             release_tag="pr-${{ github.event.number }}"
-          elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+          elif [[ "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             release_tag="$version"
           else
             release_tag="manual-$GITHUB_RUN_NUMBER"
