@@ -49,10 +49,10 @@ description: >-
 
   To mine this chain, install Knettermans Datum as well.
 developer: Knettermans
-website: https://github.com/reijnierbruins-coder/Knatum
+website: https://github.com/knettermangh/umbrel
 dependencies: []
-repo: https://github.com/reijnierbruins-coder/Knatum
-support: https://github.com/reijnierbruins-coder/Knatum/issues
+repo: https://github.com/knettermangh/umbrel
+support: https://github.com/knettermangh/umbrel/issues
 # Not in the 3000s, where the app tiles crowd together: 3028 was already taken by
 # paulscode-agent-wallet on the author's own box, and a tile port that collides
 # fails the whole install with "port is already allocated". 7154 sits beside the
@@ -60,9 +60,9 @@ support: https://github.com/reijnierbruins-coder/Knatum/issues
 port: 7154
 # Community stores must supply full URLs for icon and gallery — Umbrel's resolver
 # only auto-prefixes URLs for the official umbrel-app-store.
-icon: https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Knots%20Pictogram%20.jpg
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
 gallery:
-  - https://raw.githubusercontent.com/reijnierbruins-coder/Knatum/main/Knots%20Pictogram%20.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
 path: ""
 defaultPassword: ""
 releaseNotes: >-
@@ -148,7 +148,7 @@ releaseNotes: >-
   they cannot read this node's blocks without it.
 
 submitter: Knettermans
-submission: https://github.com/reijnierbruins-coder/Knatum
+submission: https://github.com/knettermangh/umbrel
 widgets:
   - id: "stats"
     type: "four-stats"

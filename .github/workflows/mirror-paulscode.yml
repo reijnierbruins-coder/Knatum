@@ -1,0 +1,89 @@
+name: Mirror pinned Paulscode sources
+
+on:
+  push:
+    branches:
+      - feature/paulscode-source-mirror
+    paths:
+      - .github/workflows/mirror-paulscode.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paulscode-source-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the Knatum side branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/paulscode-source-mirror
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mirror exact upstream snapshots into vendor/
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mirror_repo() {
+            local repo="$1"
+            local commit="$2"
+            local destination="$3"
+            local work="$RUNNER_TEMP/$(basename "$destination")"
+
+            rm -rf "$work" "$destination"
+            mkdir -p "$work" "$destination"
+            git init -q "$work"
+            git -C "$work" remote add origin "https://github.com/$repo.git"
+            git -C "$work" fetch --quiet --depth 1 origin "$commit"
+            local actual
+            actual="$(git -C "$work" rev-parse FETCH_HEAD)"
+            test "$actual" = "$commit"
+            git -C "$work" archive "$actual" | tar -x -C "$destination"
+            test -n "$(find "$destination" -type f -print -quit)"
+            printf '%s  %s  %s\n' "$repo" "$commit" "$destination" >> "$RUNNER_TEMP/upstream-lock.txt"
+          }
+
+          : > "$RUNNER_TEMP/upstream-lock.txt"
+          mirror_repo paulscode/umbrel-bitcoin-blake2b 3c7603b06b921a7d9c3cae52c259a18d7ebd82e7 vendor/knots-umbrel
+          mirror_repo paulscode/knots-blake2b-startos 18657b40d2bd9363dc9b9444932aca6555185084 vendor/knots-build
+          mirror_repo paulscode/datum-blake2b-startos 520bbd9645775a056e69c85e079c4842282a4fe5 vendor/datum-build
+          mirror_repo paulscode/datum_gateway 4e05599a615a052b99de61965508530c18c4ac55 vendor/datum-gateway
+
+          cat > vendor/README.md <<'EOF'
+          # Vendored Paulscode source snapshots
+
+          These are complete source snapshots pinned to immutable upstream commits.
+          The original repository contents, including their license and notice files,
+          are retained under the corresponding directory. Do not remove or replace
+          those notices when modifying the vendored code.
+
+          | Local directory | Upstream repository | Pinned commit |
+          |---|---|---|
+          | knots-umbrel | paulscode/umbrel-bitcoin-blake2b | 3c7603b06b921a7d9c3cae52c259a18d7ebd82e7 |
+          | knots-build | paulscode/knots-blake2b-startos | 18657b40d2bd9363dc9b9444932aca6555185084 |
+          | datum-build | paulscode/datum-blake2b-startos | 520bbd9645775a056e69c85e079c4842282a4fe5 |
+          | datum-gateway | paulscode/datum_gateway | 4e05599a615a052b99de61965508530c18c4ac55 |
+
+          These are source snapshots, not Git history mirrors. The pinned commit IDs
+          preserve exact provenance. The source files' original license terms govern
+          each directory; review the retained license files before redistribution.
+          EOF
+
+          cp "$RUNNER_TEMP/upstream-lock.txt" vendor/UPSTREAM.lock
+          git diff --check -- vendor/README.md vendor/UPSTREAM.lock
+          git add vendor/
+          if git diff --cached --quiet; then
+            echo "Vendored snapshots already match the pinned commits."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Vendor pinned Paulscode Knots and DATUM sources"
+          git push origin HEAD:feature/paulscode-source-mirror

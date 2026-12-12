@@ -1,38 +1,37 @@
-name: Knatum validation and web image
+name: Knatum standalone build
 on:
-  workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "umbrel-app-store.yml"
-      - "knatum-web/**"
-      - "knettermans-knatum/**"
-      - "knatum-knots/**"
-      - ".github/workflows/knatum-build.yml"
-      - "README.md"
-      - "knatum/BUILD-STATUS.md"
-      - "knettermans-knots/**"
-      - "knettermans-datum/**"
-      - "scripts/**"
-      - "Knots Pictogram .jpg"
-      - "Datum Pictogram.jpg"
   push:
-    branches:
-      - main
+    branches: [feature/fully-standalone-knettermans, feature/paulscode-source-mirror]
     paths:
-      - "umbrel-app-store.yml"
-      - "knatum-web/**"
-      - "knettermans-knatum/**"
-      - "knatum-knots/**"
       - ".github/workflows/knatum-build.yml"
-      - "README.md"
-      - "knatum/BUILD-STATUS.md"
+      - "knatum-knots/**"
       - "knettermans-knots/**"
       - "knettermans-datum/**"
+      - "knettermans-knatum/**"
+      - "knatum-web/**"
       - "scripts/**"
-      - "Knots Pictogram .jpg"
-      - "Datum Pictogram.jpg"
+      - "vendor/**"
+      - "umbrel-app-store.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/knatum-build.yml"
+      - "knatum-knots/**"
+      - "knettermans-knots/**"
+      - "knettermans-datum/**"
+      - "knettermans-knatum/**"
+      - "knatum-web/**"
+      - "scripts/**"
+      - "vendor/**"
+      - "umbrel-app-store.yml"
+  workflow_dispatch:
+    inputs:
+      confirm_release:
+        description: "Type BUILD only when you want to publish the images"
+        required: false
+        default: "NO"
+        type: string
+
 concurrency:
   group: knatum-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -51,7 +50,7 @@ jobs:
       - name: Install validation dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r knatum-web/requirements.txt pytest pyyaml
+          python -m pip install -r knatum-web/requirements.txt pytest pyyaml pillow
       - name: Validate Umbrel manifest and Compose
         run: |
           python - <<'PY'
@@ -64,6 +63,10 @@ jobs:
           store_path = Path("umbrel-app-store.yml")
           store = yaml.safe_load(store_path.read_text())
           assert store["id"] == "knettermans"
+          for required in ("vendor/knots-umbrel/LICENSE.md", "vendor/knots-build/LICENSE", "vendor/datum-build/LICENSE", "vendor/datum-gateway/LICENSE", "vendor/datum-gateway/src/datum_gateway.c"):
+              assert Path(required).is_file(), f"Vendored source missing: {required}"
+          assert "paulscode/" not in Path("knatum-knots/UPSTREAM.lock").read_text()
+          assert "4e05599a615a052b99de61965508530c18c4ac55" in Path("vendor/UPSTREAM.lock").read_text()
           expected_apps = {
               "knettermans-knots": "knettermans-knots/umbrel-app.yml",
               "knettermans-datum": "knettermans-datum/umbrel-app.yml",
@@ -87,7 +90,7 @@ jobs:
           datum_manifest = yaml.safe_load(Path("knettermans-datum/umbrel-app.yml").read_text())
           assert manifest["icon"] == knots_manifest["icon"], "Knatum and Knettermans Knots must share the same Store pictogram"
           assert manifest["gallery"][0] == knots_manifest["icon"], "Knatum gallery must use the shared Knots pictogram"
-          raw_base = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/"
+          raw_base = "https://raw.githubusercontent.com/knettermangh/umbrel/main/"
           assert knots_manifest["icon"] == raw_base + "Knots%20Pictogram%20.jpg"
           assert datum_manifest["icon"] == raw_base + "Datum%20Pictogram.jpg"
           assert manifest["icon"] == knots_manifest["icon"]
@@ -96,7 +99,7 @@ jobs:
           standalone_knots = yaml.safe_load(Path("knettermans-knots/docker-compose.yml").read_text())
           standalone_datum = yaml.safe_load(Path("knettermans-datum/docker-compose.yml").read_text())
           assert standalone_knots["services"]["app"]["image"] == "ghcr.io/" + owner + "/knettermans-knots:" + knots_manifest["version"]
-          assert standalone_datum["services"]["gateway"]["image"] == "ghcr.io/" + owner + "/knettermans-datum:" + datum_manifest["version"]
+          assert standalone_datum["services"]["gateway"]["image"] == "ghcr.io/" + owner + "/knatum-datum:" + datum_manifest["version"]
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
           assert isinstance(manifest["version"], str) and manifest["version"], "Manifest version must be set"
@@ -114,7 +117,7 @@ jobs:
           expected_image = f"ghcr.io/{owner}/knatum:{manifest['version']}"
           assert services["web"]["image"] == expected_image, f"Compose image {services['web']['image']} does not match manifest version {manifest['version']}"
           assert services['app']['image'] == f"ghcr.io/{owner}/knatum-knots:{manifest['version']}"
-          assert services["datum"]["image"].startswith("ghcr.io/" + owner + "/knettermans-datum:")
+          assert services["datum"]["image"].startswith("ghcr.io/" + owner + "/knatum-datum:")
           assert not any("profiles" in service for service in services.values()), "Knatum startup must not depend on Compose profiles"
           assert services["app_proxy"]["environment"]["APP_HOST"] == "${APP_KNATUM_WEB_IP}"
           assert services["app_proxy"]["environment"]["APP_PORT"] == 8080
@@ -220,6 +223,46 @@ jobs:
           PY
       - name: Check shell hook syntax
         run: bash -n knettermans-knatum/hooks/pre-install knettermans-knatum/hooks/pre-start knettermans-knatum/hooks/ensure-tor-control-env knettermans-knatum/exports.sh knettermans-knatum/tests/test-exports.sh knettermans-knatum/tests/test-tor-control-env.sh
+      - name: Validate vendored Knots and DATUM build contexts without publishing images
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/knots-build-context /tmp/datum-build-context
+          mkdir -p /tmp/knots-build-context /tmp/datum-build-context
+          cp -a vendor/knots-umbrel/. /tmp/knots-build-context/
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
+          cp vendor/knots-build/entrypoint.sh /tmp/knots-build-context/entrypoint.sh
+          grep -Fq "href='/wallet#datum'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#watch'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#signer'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "href='/wallet#wallet-generator'" /tmp/knots-build-context/apps/ui/src/components/Layout/Dock.tsx
+          grep -Fq "Knatum Bitcoin Node" /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
+          grep -Fq "useBitcoindVersion" /tmp/knots-build-context/apps/ui/src/components/Layout/Header.tsx
+          python - <<'PY'
+          from pathlib import Path
+          recipe = Path("vendor/knots-build/Dockerfile").read_text()
+          marker = "FROM debian:bookworm-slim\n\n# Runtime dependencies, and what each is actually for:"
+          assert recipe.count(marker) == 1
+          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\n\n# Runtime dependencies, and what each is actually for:", 1)
+          assert "ARG KNOTS_REF=b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1" in recipe
+          app = Path("/tmp/knots-build-context/apps/backend/Dockerfile")
+          dockerfile = app.read_text()
+          old = "FROM paulscode/knots-blake2b:29.5.1.0 AS bitcoind_blake2b"
+          assert dockerfile.count(old) == 1
+          dockerfile = dockerfile.replace(old, "", 1)
+          app.write_text(recipe + "\n\n" + dockerfile)
+          assert "AS bitcoind_blake2b" in app.read_text()
+          assert "COPY --from=bitcoind_blake2b" in app.read_text()
+          assert "FROM paulscode/" not in app.read_text()
+          PY
+          cp -a vendor/datum-build/. /tmp/datum-build-context/
+          cp -a vendor/datum-gateway /tmp/datum-build-context/datum-gateway
+          python scripts/prepare_datum_build.py /tmp/datum-build-context "Datum Pictogram.jpg" scripts/patch_datum_source.py
+          grep -Fq "COPY datum-gateway/ /src/" /tmp/datum-build-context/Dockerfile
+          ! grep -Fq "github.com/paulscode/" /tmp/datum-build-context/Dockerfile
+          python scripts/patch_datum_source.py /tmp/datum-build-context/datum-gateway /tmp/datum-build-context/branding/datum-pictogram.jpg /tmp/datum-build-context/branding/datum-favicon.ico
+          echo "Both vendored source trees and their local build preparation passed."
       - name: Test standalone Knots-first exports
         run: bash knettermans-knatum/tests/test-exports.sh
       - name: Test server security helpers
@@ -237,12 +280,75 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+  build-datum:
+    permissions:
+      contents: read
+      packages: write
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assemble DATUM image from vendored build recipe and gateway source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vendor/datum-build/LICENSE
+          test -f vendor/datum-gateway/LICENSE
+          test -f vendor/datum-gateway/src/datum_gateway.c
+          rm -rf datum-build-context
+          mkdir -p datum-build-context
+          cp -a vendor/datum-build/. datum-build-context/
+          cp -a vendor/datum-gateway datum-build-context/datum-gateway
+          python -m pip install --disable-pip-version-check pillow
+          python scripts/prepare_datum_build.py datum-build-context "Datum Pictogram.jpg" scripts/patch_datum_source.py
+          grep -Fq "COPY datum-gateway/ /src/" datum-build-context/Dockerfile
+          ! grep -Fq "github.com/paulscode/" datum-build-context/Dockerfile
+          test -f datum-build-context/branding/patch-datum-source.py
+      - name: Read and verify DATUM image version
+        id: datum
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(grep '^version:' knettermans-datum/umbrel-app.yml | cut -d '"' -f2)"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./datum-build-context
+          file: ./datum-build-context/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          build-args: |
+            DATUM_REF=4e05599a615a052b99de61965508530c18c4ac55
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Knatum DATUM Gateway built from vendored BLAKE2b source
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ steps.datum.outputs.version }}
+      - name: Verify published DATUM image platforms
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${{ github.repository_owner }}/knatum-datum:${{ github.sha }}"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/knatum-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-datum-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-datum-manifests.txt
   build-web:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    needs: [validate, build-knots]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
+    needs: [validate, build-knots, build-datum]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -272,7 +378,7 @@ jobs:
           sbom: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || (github.ref == 'refs/heads/main' && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
+            ghcr.io/${{ github.repository_owner }}/knatum:${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.number)) || ((github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD' || github.ref == 'refs/heads/main') && steps.release.outputs.version) || format('manual-{0}', github.run_number) }}
       - name: Smoke test published web image
         run: |
           docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/knatum:${{ github.sha }} | tee /tmp/knatum-manifests.txt
@@ -301,38 +407,58 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/feature/paulscode-source-mirror') || (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm_release == 'BUILD')
     needs: validate
     # Playwright 1.52 does not support Ubuntu 26.04, which ubuntu-latest now resolves to.
     # Pin this browser-test job to the supported Ubuntu 24.04 runner.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check out the exact pinned BLAKE2b source and apply Knatum header and dock overrides
+      - name: Prepare the Knots build from vendored source and local binary recipe
         shell: bash
         run: |
           set -euo pipefail
           source knatum-knots/UPSTREAM.lock
-          git init upstream
-          git -C upstream remote add origin "$UPSTREAM_REPOSITORY"
-          git -C upstream fetch --depth 1 origin "$UPSTREAM_COMMIT"
-          git -C upstream checkout --detach FETCH_HEAD
-          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
-          actual_dock_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Dock.tsx)"
-          actual_header_blob="$(git -C upstream rev-parse HEAD:apps/ui/src/components/Layout/Header.tsx)"
-          test "$actual_dock_blob" = "$UPSTREAM_DOCK_BLOB"
-          test "$actual_header_blob" = "$UPSTREAM_HEADER_BLOB"
-          grep -Fq "FROM $UPSTREAM_NODE_IMAGE AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
-          cp knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
-          cp knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
-          git -C upstream diff --check
+          test -d "$UPSTREAM_SOURCE_DIR"
+          test -d "$UPSTREAM_BUILD_DIR"
+          mkdir -p upstream
+          test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Dock.tsx")" = "$UPSTREAM_DOCK_BLOB"
+          test "$(git hash-object "$UPSTREAM_SOURCE_DIR/apps/ui/src/components/Layout/Header.tsx")" = "$UPSTREAM_HEADER_BLOB"
+          cp -a "$UPSTREAM_SOURCE_DIR/." upstream/
+          # Apply the already-reviewed Knatum UI overrides to the pinned upstream tree.
+          # Keep the upstream blob checks above against the pristine vendored files.
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Dock.tsx upstream/apps/ui/src/components/Layout/Dock.tsx
+          install -D knatum-knots/overrides/apps/ui/src/components/Layout/Header.tsx upstream/apps/ui/src/components/Layout/Header.tsx
+          cp "$UPSTREAM_BUILD_DIR/entrypoint.sh" upstream/entrypoint.sh
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          recipe = Path("vendor/knots-build/Dockerfile").read_text()
+          marker = "FROM debian:bookworm-slim\n\n# Runtime dependencies, and what each is actually for:"
+          if recipe.count(marker) != 1:
+              raise SystemExit("Pinned Knots binary recipe changed; refusing to compose Dockerfiles")
+          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\n\n# Runtime dependencies, and what each is actually for:", 1)
+          if "ARG KNOTS_REF=b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1" not in recipe:
+              raise SystemExit("Knots binary recipe commit does not match the recorded pin")
+          app = Path("upstream/apps/backend/Dockerfile")
+          dockerfile = app.read_text()
+          old = "FROM paulscode/knots-blake2b:29.5.1.0 AS bitcoind_blake2b"
+          if dockerfile.count(old) != 1:
+              raise SystemExit("Expected Paulscode binary image stage not found exactly once")
+          dockerfile = dockerfile.replace(old, "", 1)
+          app.write_text(recipe + "\n\n" + dockerfile)
+          PY
+          test -f upstream/LICENSE.md
+          grep -Fq "AS bitcoind_blake2b" upstream/apps/backend/Dockerfile
+          grep -Fq "COPY --from=bitcoind_blake2b" upstream/apps/backend/Dockerfile
+          ! grep -Fq "FROM paulscode/" upstream/apps/backend/Dockerfile
           grep -Fq "href='/wallet#datum'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#watch'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#signer'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "href='/wallet#wallet-generator'" upstream/apps/ui/src/components/Layout/Dock.tsx
           grep -Fq "Knatum Bitcoin Node" upstream/apps/ui/src/components/Layout/Header.tsx
           grep -Fq "useBitcoindVersion" upstream/apps/ui/src/components/Layout/Header.tsx
-          echo "Pinned upstream source, branded node header and React dock override verified."
+          echo "Knots dashboard and binary build recipe are local and pinned."
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -349,7 +475,7 @@ jobs:
           test -n "$version"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             release_tag="pr-${{ github.event.number }}"
-          elif [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+          elif [[ "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             release_tag="$version"
           else
             release_tag="manual-$GITHUB_RUN_NUMBER"
