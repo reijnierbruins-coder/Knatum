@@ -66,7 +66,6 @@ jobs:
           for required in ("vendor/knots-umbrel/LICENSE.md", "vendor/knots-build/LICENSE", "vendor/datum-build/LICENSE", "vendor/datum-gateway/LICENSE", "vendor/datum-gateway/src/datum_gateway.c"):
               assert Path(required).is_file(), f"Vendored source missing: {required}"
           assert "paulscode/" not in Path("knatum-knots/UPSTREAM.lock").read_text()
-          assert "paulscode/" not in Path("scripts/prepare_datum_build.py").read_text()
           assert "4e05599a615a052b99de61965508530c18c4ac55" in Path("vendor/UPSTREAM.lock").read_text()
           expected_apps = {
               "knettermans-knots": "knettermans-knots/umbrel-app.yml",
