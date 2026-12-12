@@ -50,7 +50,7 @@ jobs:
       - name: Install validation dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r knatum-web/requirements.txt pytest pyyaml
+          python -m pip install -r knatum-web/requirements.txt pytest pyyaml pillow
       - name: Validate Umbrel manifest and Compose
         run: |
           python - <<'PY'
@@ -223,6 +223,38 @@ jobs:
           PY
       - name: Check shell hook syntax
         run: bash -n knettermans-knatum/hooks/pre-install knettermans-knatum/hooks/pre-start knettermans-knatum/hooks/ensure-tor-control-env knettermans-knatum/exports.sh knettermans-knatum/tests/test-exports.sh knettermans-knatum/tests/test-tor-control-env.sh
+      - name: Validate vendored Knots and DATUM build contexts without publishing images
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/knots-build-context /tmp/datum-build-context
+          mkdir -p /tmp/knots-build-context /tmp/datum-build-context
+          cp -a vendor/knots-umbrel/. /tmp/knots-build-context/
+          cp vendor/knots-build/entrypoint.sh /tmp/knots-build-context/entrypoint.sh
+          python - <<'PY'
+          from pathlib import Path
+          recipe = Path("vendor/knots-build/Dockerfile").read_text()
+          marker = "FROM debian:bookworm-slim\\n\\n# Runtime dependencies, and what each is actually for:"
+          assert recipe.count(marker) == 1
+          recipe = recipe.replace(marker, "FROM debian:bookworm-slim AS bitcoind_blake2b\\n\\n# Runtime dependencies, and what each is actually for:", 1)
+          assert "ARG KNOTS_REF=b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1" in recipe
+          app = Path("/tmp/knots-build-context/apps/backend/Dockerfile")
+          dockerfile = app.read_text()
+          old = "FROM paulscode/knots-blake2b:29.5.1.0 AS bitcoind_blake2b"
+          assert dockerfile.count(old) == 1
+          dockerfile = dockerfile.replace(old, "", 1)
+          app.write_text(recipe + "\\n\\n" + dockerfile)
+          assert "AS bitcoind_blake2b" in app.read_text()
+          assert "COPY --from=bitcoind_blake2b" in app.read_text()
+          assert "FROM paulscode/" not in app.read_text()
+          PY
+          cp -a vendor/datum-build/. /tmp/datum-build-context/
+          cp -a vendor/datum-gateway /tmp/datum-build-context/datum-gateway
+          python scripts/prepare_datum_build.py /tmp/datum-build-context "Datum Pictogram.jpg" scripts/patch_datum_source.py
+          grep -Fq "COPY datum-gateway/ /src/" /tmp/datum-build-context/Dockerfile
+          ! grep -Fq "github.com/paulscode/" /tmp/datum-build-context/Dockerfile
+          python scripts/patch_datum_source.py /tmp/datum-build-context/datum-gateway /tmp/datum-build-context/branding/datum-pictogram.jpg /tmp/datum-build-context/branding/datum-favicon.ico
+          echo "Both vendored source trees and their local build preparation passed."
       - name: Test standalone Knots-first exports
         run: bash knettermans-knatum/tests/test-exports.sh
       - name: Test server security helpers
