@@ -1,38 +1,12 @@
-name: Knatum validation and web image
+name: Knatum standalone build (manual only)
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "umbrel-app-store.yml"
-      - "knatum-web/**"
-      - "knettermans-knatum/**"
-      - "knatum-knots/**"
-      - ".github/workflows/knatum-build.yml"
-      - "README.md"
-      - "knatum/BUILD-STATUS.md"
-      - "knettermans-knots/**"
-      - "knettermans-datum/**"
-      - "scripts/**"
-      - "Knots Pictogram .jpg"
-      - "Datum Pictogram.jpg"
-  push:
-    branches:
-      - main
-    paths:
-      - "umbrel-app-store.yml"
-      - "knatum-web/**"
-      - "knettermans-knatum/**"
-      - "knatum-knots/**"
-      - ".github/workflows/knatum-build.yml"
-      - "README.md"
-      - "knatum/BUILD-STATUS.md"
-      - "knettermans-knots/**"
-      - "knettermans-datum/**"
-      - "scripts/**"
-      - "Knots Pictogram .jpg"
-      - "Datum Pictogram.jpg"
+    inputs:
+      confirm_release:
+        description: "Type BUILD to build and publish images"
+        required: true
+        type: string
+
 concurrency:
   group: knatum-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -241,7 +215,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.inputs.confirm_release == 'BUILD'
     needs: [validate, build-knots]
     runs-on: ubuntu-latest
     steps:
