@@ -2,8 +2,8 @@
 
 This repository is the **development Umbrel Store** for Knettermans apps.
 
-- **Development Store (use this during testing):** https://github.com/reijnierbruins-coder/Knatum
-- **Final publication Store (use only when development is complete):** https://github.com/knettermangh/umbrel
+- **Development Store:** this repository (use it during testing).
+- **Final publication Store:** `knettermangh/umbrel` (use only when development is complete).
 
 ## Apps
 
@@ -15,17 +15,17 @@ All three app directories and both pictogram assets are at the repository root b
 
 ## Development image publishing
 
-Compose files use `ghcr.io/reijnierbruins-coder` during development. The Knatum workflow builds the Knatum web and bundled Knots images under the owner of the repository running the workflow.
+The Compose files reference the image packages currently published for this development Store. The Knatum workflow builds the Knatum web and bundled Knots images under the owner of the repository running the workflow.
 
-The separate standalone Knots and Datum images are **not built by the current Knatum workflow**. Their matching tags must already be published and publicly pullable under `ghcr.io/reijnierbruins-coder` before installing those apps. Knatum also uses the Datum image, so that image must be available for a complete Knatum installation. Changing a Compose reference does not create or publish an image.
+The separate standalone Knots and Datum images are not built by the current Knatum workflow. Their matching tags must already be published and publicly pullable before installing those apps. Knatum also uses the Datum image, so that image must be available for a complete Knatum installation. Changing a Compose reference does not create or publish an image.
 
 ## Moving to the final Store
 
 After development and testing are complete:
 
-1. Download the ZIP from this repository and extract it.
+1. Download the ZIP from this development repository and extract it.
 2. Upload the **contents** of the extracted folder—not the wrapper folder—to the root of `knettermangh/umbrel`.
-3. Change manifest, pictogram and standalone image references from this development repository/namespace to `knettermangh/umbrel` and `ghcr.io/knettermangh`.
+3. Change manifest, pictogram and standalone image references to the destination repository and image namespace.
 4. Run the destination repository's build/publish workflow so the Knatum images are published under the destination owner. Publish the standalone Knots and Datum images there too.
 5. Add the destination Store to Umbrel only after all referenced image tags are available.
 

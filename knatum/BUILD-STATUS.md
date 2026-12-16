@@ -2,42 +2,28 @@
 
 ## Repository and Store
 
-- Development repository: `reijnierbruins-coder/Knatum`
-- Development Store URL: https://github.com/reijnierbruins-coder/Knatum
-- Future publication repository: `knettermangh/umbrel`
-- Store ID: `knettermans`
+- Development Store: this repository.
+- Future publication repository: `knettermangh/umbrel`.
+- Store ID: `knettermans`.
 - App folders: `knettermans-knots`, `knettermans-datum`, and `knettermans-knatum`, all at the repository root.
 
-The development manifests and pictograms point to this repository. The destination repository is not used by the development Store.
+The app manifests use the current development image namespace. Store artwork and publication metadata are configured for the future publication repository; that destination must be populated before those assets can be served from it.
 
-## Current Knatum release candidate
+## Current app versions
 
-- Manifest version: `0.1.38`
-- Web image: `ghcr.io/reijnierbruins-coder/knatum:0.1.38`
-- Bundled Knots image: `ghcr.io/reijnierbruins-coder/knatum-knots:0.1.38`
-- Knatum runs its own Knots, Datum, Tor and I2P services; it does not depend on separately installed Knettermans apps.
-- The startup repair helper creates a missing or malformed Tor control credential file safely on both install and start, preserving an existing valid secret.
+- Knatum: `0.1.40`.
+- Knettermans Knots: `29.5.1.1`.
+- Knettermans Datum: `1.1.3.2`.
 
-## Current PR change
+Knatum runs its own Knots, Datum, Tor and I2P services; it does not depend on separately installed Knettermans apps.
 
-PR #53 is the working change for the upgrade-safe Tor credential fix and development Store reference corrections. It is not merged. Its latest workflow result must be checked before treating the code as validated.
+## Image publishing
 
-The regression test `knettermans-knatum/tests/test-tor-control-env.sh` covers first creation, preservation across restarts, malformed-file recovery and file permissions.
-
-## Image publishing limitation
-
-The current Knatum workflow builds the Knatum web and bundled Knots images. It does not build the separate standalone `knettermans-knots` and `knettermans-datum` images.
-
-The standalone Knots app and the Datum service inside Knatum require the matching images. Before those installs can succeed, these packages must be published under the development GHCR owner with the exact tags referenced by Compose:
-
-- `ghcr.io/reijnierbruins-coder/knettermans-knots:29.5.1.1`
-- `ghcr.io/reijnierbruins-coder/knettermans-datum:1.1.3.1`
-
-Their availability has not been verified here. Changing a Compose reference does not create or publish an image.
+The current standalone build workflow builds the Knatum web and bundled Knots images. The separate standalone Knots and Datum app images must also be published with tags matching their app manifests before those apps can be installed. Knatum's Datum service likewise requires its matching image. Changing a Compose reference does not create or publish an image.
 
 ## Validation and live testing
 
-A passing GitHub Actions run validates only the repository checks, test suite and image builds actually included in the workflow. It does not prove the standalone image tags exist, that a live Umbrel host can install the Store, or that a live node syncs and mines correctly.
+A passing GitHub Actions run validates only the repository checks, test suite and image builds actually included in the workflow. It does not prove that a live Umbrel host can install the Store, or that a live node syncs and mines correctly.
 
 Still requires live verification on Umbrel:
 

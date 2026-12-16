@@ -57,7 +57,7 @@ jobs:
           from pathlib import Path
           import os
           import yaml
-          repository = os.environ.get("GITHUB_REPOSITORY", "reijnierbruins-coder/Knatum").strip("/")
+          repository = os.environ["GITHUB_REPOSITORY"].strip("/")
           owner, repo_name = repository.split("/", 1)
           owner = owner.lower()
           store_path = Path("umbrel-app-store.yml")
