@@ -90,7 +90,7 @@ jobs:
           datum_manifest = yaml.safe_load(Path("knettermans-datum/umbrel-app.yml").read_text())
           assert manifest["icon"] == knots_manifest["icon"], "Knatum and Knettermans Knots must share the same Store pictogram"
           assert manifest["gallery"][0] == knots_manifest["icon"], "Knatum gallery must use the shared Knots pictogram"
-          raw_base = "https://raw.githubusercontent.com/knettermangh/umbrel/main/"
+          raw_base = f"https://raw.githubusercontent.com/{owner}/{repo_name}/main/"
           assert knots_manifest["icon"] == raw_base + "Knots%20Pictogram%20.jpg"
           assert datum_manifest["icon"] == raw_base + "Datum%20Pictogram.jpg"
           assert manifest["icon"] == knots_manifest["icon"]
@@ -99,6 +99,13 @@ jobs:
           standalone_knots = yaml.safe_load(Path("knettermans-knots/docker-compose.yml").read_text())
           standalone_datum = yaml.safe_load(Path("knettermans-datum/docker-compose.yml").read_text())
           assert standalone_knots["services"]["app"]["image"] == "ghcr.io/" + owner + "/knettermans-knots:" + knots_manifest["version"]
+          for app_manifest in (knots_manifest, datum_manifest, manifest):
+              assert app_manifest["repo"] == f"https://github.com/{owner}/{repo_name}"
+              assert app_manifest["website"] == f"https://github.com/{owner}/{repo_name}"
+              assert app_manifest["support"] == f"https://github.com/{owner}/{repo_name}/issues"
+          assert knots_manifest["submission"] == f"https://github.com/{owner}/{repo_name}"
+          assert datum_manifest["submission"] == f"https://github.com/{owner}/{repo_name}"
+          assert manifest["submission"] == f"https://github.com/{owner}/{repo_name}"
           assert standalone_datum["services"]["gateway"]["image"] == "ghcr.io/" + owner + "/knatum-datum:" + datum_manifest["version"]
           assert manifest["id"] == "knettermans-knatum"
           assert manifest["manifestVersion"] == 1.1
@@ -472,15 +479,20 @@ jobs:
         run: |
           set -euo pipefail
           version="$(grep '^version:' knettermans-knatum/umbrel-app.yml | cut -d '"' -f2)"
-          test -n "$version"
+          standalone_version="$(grep '^version:' knettermans-knots/umbrel-app.yml | cut -d '"' -f2)"
+          test -n "$version" && test -n "$standalone_version"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             release_tag="pr-${{ github.event.number }}"
+            standalone_tag="$release_tag"
           elif [[ "$GITHUB_REF" == "refs/heads/main" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             release_tag="$version"
+            standalone_tag="$standalone_version"
           else
             release_tag="manual-$GITHUB_RUN_NUMBER"
+            standalone_tag="$release_tag"
           fi
           echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "standalone_tag=$standalone_tag" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: ./upstream
@@ -494,7 +506,9 @@ jobs:
             org.opencontainers.image.description=Knatum BLAKE2b node with Knettermans branding, Datum, Wallet Generator, Watch-only and Signer dock links
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knettermans-knots:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ steps.tags.outputs.release_tag }}
+            ghcr.io/${{ github.repository_owner }}/knettermans-knots:${{ steps.tags.outputs.standalone_tag }}
       - name: Start the built Knots image behind the actual Knatum proxy
         shell: bash
         run: |
@@ -503,6 +517,10 @@ jobs:
           docker buildx imagetools inspect "$IMAGE" | tee /tmp/knatum-knots-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knatum-knots-manifests.txt
           grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knatum-knots-manifests.txt
+          STANDALONE_IMAGE="ghcr.io/${{ github.repository_owner }}/knettermans-knots:${{ github.sha }}"
+          docker buildx imagetools inspect "$STANDALONE_IMAGE" | tee /tmp/knettermans-knots-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/amd64' /tmp/knettermans-knots-manifests.txt
+          grep -Eq 'Platform:[[:space:]]+linux/arm64' /tmp/knettermans-knots-manifests.txt
           docker pull "$IMAGE"
           # Select a free /24 and configure it explicitly: Docker only permits
           # --ip when the network has a user-configured subnet. Check both Docker
