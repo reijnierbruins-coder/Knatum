@@ -51,13 +51,42 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r knatum-web/requirements.txt pytest pyyaml pillow
+      - name: Audit personal identity references in ZIP contents
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          needle = "reijnier" + "bruins"
+          allowed = {
+              "knettermans-knatum/docker-compose.yml",
+              "knettermans-knots/docker-compose.yml",
+              "knettermans-datum/docker-compose.yml",
+          }
+          found = []
+          for path in Path(".").rglob("*"):
+              if not path.is_file() or ".git" in path.parts:
+                  continue
+              try:
+                  content = path.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if needle.lower() in content.lower() and path.as_posix() not in allowed:
+                  found.append(path.as_posix())
+          if found:
+              for name in found:
+                  data = Path(name).read_text(encoding="utf-8").splitlines()
+                  for number, line in enumerate(data, 1):
+                      if needle.lower() in line.lower():
+                          print(f"{name}:{number}: {line.strip()[:240]}")
+              raise SystemExit("Personal identity reference found outside the required development image references.")
+          print("Identity audit passed; only the three required development image references remain.")
+          PY
       - name: Validate Umbrel manifest and Compose
         run: |
           python - <<'PY'
           from pathlib import Path
           import os
           import yaml
-          repository = os.environ.get("GITHUB_REPOSITORY", "reijnierbruins-coder/Knatum").strip("/")
+          repository = os.environ["GITHUB_REPOSITORY"].strip("/")
           owner, repo_name = repository.split("/", 1)
           owner = owner.lower()
           store_path = Path("umbrel-app-store.yml")
