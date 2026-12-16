@@ -506,6 +506,7 @@ jobs:
             org.opencontainers.image.description=Knatum BLAKE2b node with Knettermans branding, Datum, Wallet Generator, Watch-only and Signer dock links
           tags: |
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/knettermans-knots:${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/knatum-knots:${{ steps.tags.outputs.release_tag }}
             ghcr.io/${{ github.repository_owner }}/knettermans-knots:${{ steps.tags.outputs.standalone_tag }}
       - name: Start the built Knots image behind the actual Knatum proxy
