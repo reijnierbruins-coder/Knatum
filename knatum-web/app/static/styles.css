@@ -1,0 +1,67 @@
+:root{color-scheme:dark;--bg:#0b0e13;--panel:#151b24;--panel2:#1b2430;--line:#2b3543;--text:#edf2f7;--muted:#9ba9b9;--orange:#f7931a;--green:#73d6ad;--red:#ff7f86}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0%,#172333 0,#0b0e13 42%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:7px max(16px,calc((100vw - 1120px)/2));border-bottom:1px solid var(--line);background:#0b0e13dd;position:sticky;top:0;z-index:5;backdrop-filter:blur(14px);min-height:54px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}.brand h1{font-size:20px;margin:0}.top-logo{width:38px;height:38px;object-fit:contain;border-radius:8px}.brand-right{display:flex;flex-direction:row;align-items:center;gap:7px;margin-left:12px;white-space:nowrap}.wallet-mini-logos{display:flex;gap:7px;align-items:center}.wallet-mini-logos img{width:34px;height:34px;object-fit:contain;border-radius:8px}.brand-shortcut{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}.wallet-shortcut{display:inline-flex;align-items:center;justify-content:center;padding:0;background:transparent;border:0;border-radius:8px;cursor:pointer}.wallet-shortcut:hover{border-color:var(--orange);filter:brightness(1.15)}.wallet-shortcut:focus-visible,.brand-shortcut:focus-visible{outline:2px solid var(--orange);outline-offset:3px}.datum-logo{margin-left:0;width:34px;height:34px}.brand p{margin:0;color:var(--muted);font-size:12px}.coin,.symbol{display:grid;place-items:center;background:#352512;color:var(--orange);border:1px solid #6c461e;border-radius:12px;width:42px;height:42px;font-weight:800;font-size:23px}.card-logo{width:42px;height:42px;object-fit:contain;border-radius:9px}.section-logo{width:54px;height:54px;object-fit:contain;float:right;margin:4px 0 10px 18px}
+.node-state{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px}.dot{width:9px;height:9px;border-radius:50%;background:#687586}.dot.online{background:var(--green);box-shadow:0 0 12px #73d6ad66}.dot.offline{background:var(--red)}
+main{max-width:1120px;margin:0 auto;padding:24px 22px 60px}.tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:24px}.tab,button,.button{border:1px solid var(--line);border-radius:9px;padding:10px 15px;background:var(--panel2);color:var(--text);font:inherit;text-decoration:none;cursor:pointer}.tab.active,.primary{background:#a65d0d;border-color:#c8791c;color:white}.secondary{background:transparent}.danger{background:#7d2930;border-color:#a8464e;color:white}.tab:hover,button:hover,.button:hover{filter:brightness(1.13)}button:disabled{opacity:.45;cursor:not-allowed}
+.panel{display:none}.panel.active{display:block}.hero{padding:24px 0 30px}.eyebrow{letter-spacing:.15em;font-size:11px;color:var(--orange);font-weight:700}.hero h2,.section-head h2{font-size:clamp(28px,5vw,44px);line-height:1.1;margin:8px 0 12px}.hero p:not(.eyebrow),.section-head p:not(.eyebrow){color:var(--muted);max-width:720px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.card{background:linear-gradient(145deg,var(--panel),#111720);border:1px solid var(--line);border-radius:15px;padding:20px;margin:0 0 16px;min-width:0}.card h3{margin:8px 0}.card p,.muted{color:var(--muted)}.card-head{display:flex;align-items:center;justify-content:space-between}.pill{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:4px 9px}.pill.online{color:var(--green);border-color:var(--green)}.pill.offline{color:var(--red);border-color:var(--red)}.stats{display:flex;flex-wrap:wrap;gap:18px 28px;margin:18px 0}.stats div{display:grid}.stats b{font-size:21px}.stats small,.summary small{color:var(--muted)}.detail{margin:22px 0;color:var(--muted)}.detail strong{color:var(--text)}
+.note{border:1px solid #554022;background:#21190f;border-radius:12px;padding:16px 18px;margin:18px 0}.note p{margin:5px 0 0;color:#c7b9a6}
+.section-head{margin:18px 0 24px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.form-grid label,label{display:grid;gap:7px;color:var(--muted);font-size:13px}input,textarea{width:100%;background:#0b1017;border:1px solid var(--line);border-radius:8px;padding:11px 12px;color:var(--text);font:inherit;min-width:0}textarea{resize:vertical;font-family:ui-monospace,monospace;font-size:12px}.checkline{display:flex;align-items:center;gap:9px;margin:12px 0}.checkline input{width:auto}.inline-actions{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1017;border:1px solid var(--line);border-radius:8px;padding:13px;color:#c8d3df;font-size:12px;max-height:360px;overflow:auto}.result-list{display:grid;gap:8px}.result-list.empty{color:var(--muted);padding:10px 0}.address-row,.utxo-row,.history-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.address-row small,.utxo-row small{display:block;color:var(--muted)}.address-row code{font-size:12px;overflow-wrap:anywhere}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.summary>div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid}.summary strong{font-size:20px}.warning{color:#ffc477}.hidden{display:none!important}.steps{padding-left:22px;color:var(--muted)}.steps li{padding:8px 0}.security-list{padding-left:20px;color:var(--muted)}.security-list li{padding:7px 0}footer{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:30px;padding-top:16px;color:var(--muted);font-size:12px}#toast{position:fixed;bottom:22px;right:22px;background:#283344;border:1px solid #52647a;padding:12px 16px;border-radius:9px;max-width:min(420px,90vw);opacity:0;pointer-events:none;transition:opacity .2s}#toast.show{opacity:1}
+@media(max-width:700px){.cards,.form-grid,.summary{grid-template-columns:1fr}.topbar{padding:7px 12px;gap:8px}.brand{gap:7px}.brand-right{gap:5px;margin-left:5px}.wallet-mini-logos{gap:4px}.wallet-mini-logos img,.datum-logo{width:28px;height:28px}.top-logo{width:34px;height:34px}.brand h1{font-size:18px}.brand p{font-size:10px}.node-state{font-size:11px;gap:6px}.stats{gap:16px}.tabs{overflow-x:auto;flex-wrap:nowrap}.tab{white-space:nowrap}.address-row,.utxo-row{align-items:flex-start}}
+
+/* Native hash navigation keeps section links usable even if app.js fails to load. */
+.panel:target{display:block}
+main:has(.panel:target) .panel.active:not(:target){display:none}
+
+/* The main Knots and Datum dashboards are embedded in Knatum. */
+main:has(.dashboard-panel.active){max-width:none;padding:0 0 20px}
+main:has(.dashboard-panel.active)>.tabs{display:none}
+.dashboard-panel{padding:0;margin:0}
+.dashboard-panel iframe{display:block;width:100%;height:calc(100vh - 92px);min-height:640px;border:0;background:#0b0e13}
+@media(max-width:700px){.dashboard-panel iframe{height:calc(100vh - 76px);min-height:560px}}
+
+/* Knettermans Wallet Generator and QR workflows */
+.generator-warning{border:1px solid #a34a3b;background:#2b1718;border-radius:12px;padding:15px 17px;margin:0 0 18px;color:#ffd9c8}
+.generator-warning p{margin:6px 0 0;color:#f0c4b5}
+.generator-results{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.generator-results code{display:inline-block;max-width:100%;overflow-wrap:anywhere;color:var(--text);font-size:12px}
+.generator-light{background:#f5f7fa!important;color:#18202a!important;border-color:#c5ced8!important}
+.generator-light label,.generator-light p{color:#384555}
+.generator-light input,.generator-light textarea{background:#fff;color:#18202a;border-color:#c5ced8}
+.suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.suggestion{padding:5px 9px;font-size:12px}
+.qr-modal{position:fixed;inset:0;z-index:10000;background:#05080ddd;display:flex;align-items:center;justify-content:center;padding:18px}
+.qr-modal.hidden{display:none!important}
+.qr-dialog{width:min(560px,96vw);max-height:92vh;overflow:auto;background:#151b24;border:1px solid #465365;border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.qr-dialog-head{width:100%;display:flex;align-items:center;justify-content:space-between}
+.qr-dialog-head h2{margin:0;font-size:20px}
+#qr-canvas{display:block;width:min(78vw,440px);height:auto;background:#fff;padding:8px;border-radius:6px}
+#qr-video{width:100%;max-height:55vh;background:#05080d;object-fit:contain;border-radius:10px}
+#qr-image-file{max-width:100%}
+@media(max-width:700px){.qr-dialog{padding:12px}.generator-results .inline-actions button{flex:1 1 40%}}
+
+
+/* The single Knatum top bar remains visible above the embedded dashboard. */
+.dashboard-panel iframe{height:calc(100vh - 54px);min-height:560px}
+@media(max-width:700px){.dashboard-panel iframe{height:calc(100vh - 48px);min-height:520px}}
+
+
+/* Android-parity wallet history and additional balance rows */
+.wallet-extra-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1;margin-top:8px}
+.wallet-extra-balances>div{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--border,#333);border-radius:10px}
+#history{overflow-x:auto}
+.history-row{display:grid;grid-template-columns:max-content max-content minmax(110px,1fr) minmax(140px,1.3fr) max-content;align-items:center;gap:10px;min-width:900px;padding:8px 0;border-bottom:1px solid var(--border,#333);overflow:hidden}
+.history-row:last-child{border-bottom:0}
+.history-row>strong,.history-row>small,.history-row>code{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-row small{color:var(--muted,#999)}
+.history-row code{font-size:11px}
+.history-row .inline-actions{display:flex;flex-wrap:nowrap;gap:6px;margin:0}
+.history-row .inline-actions button{padding:6px 9px;font-size:12px}
+#utxos{overflow-x:auto}
+.utxo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:720px;padding:8px 0}
+.utxo-info{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1}
+.utxo-info strong{white-space:nowrap}
+.utxo-info small{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.utxo-row .utxo-select{width:auto;flex:0 0 auto;margin:0 8px 0 0;}
+@media(max-width:520px){.wallet-extra-balances{grid-template-columns:1fr}}

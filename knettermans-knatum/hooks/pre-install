@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# app-script establishes APP_DATA_DIR before pre-install hooks run. The path
+# fallback also supports running this hook directly during local validation.
+APP_DATA_DIR="${APP_DATA_DIR:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")}"
+mkdir -p "${APP_DATA_DIR}/data/knots/app" "${APP_DATA_DIR}/data/datum/settings" "${APP_DATA_DIR}/data/i2pd" "${APP_DATA_DIR}/tor"
+
+# Compose validates env_file paths during image pulls. Share the same
+# idempotent creator used by pre-start so upgrades can recover missing state.
+bash "$(dirname "${BASH_SOURCE[0]}")/ensure-tor-control-env"

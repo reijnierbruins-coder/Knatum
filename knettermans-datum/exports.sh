@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# Datum Gateway BLAKE2b exports.
+#
+# umbreld sources this file under `set -euo pipefail`, and it sources it for
+# every app that depends on this one as well as for this one, so a single command
+# that exits non-zero takes down this app and its dependents during an update with
+# no message. There is nothing here that can fail, and it should stay that way.
+
+# The gateway's container. 10.21.21.65 sits next to the Knettermans Knots app's .64 and clear
+# of the official apps (bitcoin-knots 10.21.21.7, lightning 10.21.21.9, electrs
+# 10.21.21.10, mempool 10.21.21.26-28, electrs-liquid 10.21.21.50, agent-wallet
+# 10.21.21.60, fulcrum 10.21.21.200, mempool-bip110 10.21.21.240-242).
+#
+# .61 is not free even though forktower has been removed from this store:
+# anyone who installed it still has it running there. Do not reuse it.
+#
+# Two more used to be here, for the compatibility-capture proxy and the page that
+# turned a capture into a report. Both are gone, along with the capture port
+# 23337 and the host-IP lookup that page needed.
+export APP_KNETTERMANS_DATUM_GATEWAY_IP="10.21.21.65"
+
+# Stratum, published on the host so miners on the LAN can reach it. 23334 belongs
+# to the official Datum app; this companion uses 23338 so both can coexist.
+export APP_KNETTERMANS_DATUM_STRATUM_PORT="23338"

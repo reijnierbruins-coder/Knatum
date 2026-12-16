@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="/knatum-assets/logos/knots-favicon.svg?v=0.1.29">
+  <title>Knatum · Knettermans</title>
+  <link rel="stylesheet" href="/knatum-assets/styles.css">
+  <script defer src="/knatum-assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><a class="brand-shortcut" href="/" data-tab="knots" aria-label="Open Knettermans Knots dashboard"><img class="top-logo" src="/knatum-assets/logos/knots.jpg" alt="Knettermans Knots"></a><div><h1>Knatum</h1><p>Knettermans Bitcoin workspace</p></div><div class="brand-right"><div class="wallet-mini-logos"><a class="wallet-shortcut" href="/wallet#wallet-generator" data-tab="wallet-generator" aria-label="Open Wallet Generator"><img src="/knatum-assets/logos/wallet-generator.webp" alt="Wallet Generator"></a><a class="wallet-shortcut" href="/wallet#watch" data-tab="watch" aria-label="Open watch-only wallet"><img src="/knatum-assets/logos/watch-only.svg" alt="Watch-only wallet"></a><a class="wallet-shortcut" href="/wallet#signer" data-tab="signer" aria-label="Open offline signer handoff"><img src="/knatum-assets/logos/offline-signer.webp" alt="Offline signer"></a></div><a class="brand-shortcut" href="/wallet#datum" data-tab="datum" aria-label="Open Knettermans Datum dashboard"><img class="top-logo datum-logo" src="/knatum-assets/logos/datum.jpg" alt="Knettermans Datum"></a></div></div>
+    <div class="node-state"><span id="node-dot" class="dot"></span><span id="node-label">Checking Knots…</span></div>
+  </header>
+  <main>
+    <nav class="tabs" aria-label="Knatum sections">
+      <a class="tab" href="/wallet#wallet-generator" data-tab="wallet-generator">Wallet Generator</a>
+      <a class="tab" href="/wallet#watch" data-tab="watch">Watch-only wallet</a>
+      <a class="tab" href="/wallet#signer" data-tab="signer">Offline signer handoff</a>
+      <a class="tab" href="/wallet#security" data-tab="security">Security</a>
+    </nav>
+
+    <section id="datum" class="panel dashboard-panel" aria-label="Knettermans Datum workspace">
+      <iframe title="Knettermans Datum" src="/datum/open" loading="eager" referrerpolicy="same-origin"></iframe>
+    </section>
+
+    <section id="wallet-generator" class="panel">
+      <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/wallet-generator.webp" alt="Knettermans Wallet Generator"><p class="eyebrow">BIP39 · BIP84 · PUBLIC WALLET EXPORT</p><h2>Wallet Generator</h2><p>Generate a 21-word BIP39 recovery phrase and derive a native SegWit wallet. All derivation runs locally in this browser.</p></div>
+      <article class="card" id="generator-card">
+        <div class="generator-warning"><strong>Security warning — online wallet generation</strong><p>It is strongly advised to generate wallets offline on an air-gapped device. This page runs in an online browser and cannot provide the same protection. A compromised computer, browser, extension or website could expose your recovery phrase or passphrase. Use at your own risk. Never use a wallet generated here for meaningful funds unless you understand and accept this risk.</p></div>
+        <div class="inline-actions"><button id="generate-wallet" class="primary">Generate 21-word wallet</button><button id="derive-wallet" class="secondary">Validate / derive entered phrase</button></div>
+        <label>Recovery phrase (21 words)<textarea id="gen-mnemonic" rows="4" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Your 21-word BIP39 recovery phrase"></textarea></label>
+        <div id="gen-suggestions" class="suggestions" aria-label="BIP39 word suggestions"></div>
+        <label>BIP39 passphrase (optional)<input id="gen-passphrase" type="password" autocomplete="new-password" placeholder="Leave blank if you do not use a passphrase"></label>
+        <div class="inline-actions"><button id="gen-copy-phrase" class="secondary">Copy recovery phrase</button><button id="clear-generator" class="secondary">Clear sensitive data</button></div>
+        <p id="gen-status" class="muted" role="status">Generate a new wallet or enter an existing 21-word BIP39 phrase.</p>
+        <div id="gen-results" class="generator-results hidden">
+          <h3>Wallet details</h3>
+          <p><small>First receiving address</small><br><code id="gen-first-address"></code></p>
+          <p><small>Current receiving address · index <span id="gen-address-index">0</span></small><br><code id="gen-next-address"></code></p>
+          <div class="inline-actions"><button id="gen-copy-first-address" class="secondary">Copy first address</button><button id="gen-qr-first-address" class="secondary">First address QR</button></div><div class="inline-actions"><button id="gen-copy-address" class="secondary">Copy current address</button><button id="gen-qr-address" class="secondary">Current address QR</button><button id="gen-next-address-button" class="secondary">Next address</button></div>
+          <p><small>BIP84 account xpub · m/84'/0'/0'</small><br><code id="gen-xpub"></code></p>
+          <div class="inline-actions"><button id="gen-copy-xpub" class="secondary">Copy xpub</button><button id="gen-qr-xpub" class="secondary">Xpub QR</button></div>
+          <p><small>Master fingerprint</small><br><code id="gen-fingerprint"></code></p>
+          <div class="inline-actions"><button id="gen-copy-fingerprint" class="secondary">Copy fingerprint</button><button id="gen-qr-fingerprint" class="secondary">Fingerprint QR</button></div>
+          <button id="gen-qr-combined" class="primary">Combined xpub + fingerprint QR for Watch-only Wallet</button>
+          <p class="muted">QR codes contain public wallet information only. The recovery phrase and passphrase are never included in a QR code.</p>
+        </div>
+      </article>
+    </section>
+
+    <section id="watch" class="panel">
+      <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/watch-only.svg" alt="Knettermans Watch-Only Wallet"><p class="eyebrow">PUBLIC DATA ONLY</p><h2>Watch-only wallet</h2><p>Import an account xpub and master fingerprint. Knatum connects automatically to Knatum’s own Knettermans Knots RPC. The mnemonic and private keys are never requested.</p></div>
+      <article class="card">
+        <div class="form-grid">
+          <label>Saved watch-only wallets<select id="wallet-profile-select"><option value="">Select a saved wallet…</option></select></label>
+          <label>Wallet label<input id="wallet-profile-name" autocomplete="off" placeholder="My XBT wallet"></label>
+        </div>
+        <div class="inline-actions"><button id="save-wallet-profile" type="button" class="secondary">Save wallet profile</button><button id="delete-wallet-profile" type="button" class="secondary">Delete selected profile</button></div>
+        <div class="form-grid">
+          <label>Account xpub<input id="xpub" autocomplete="off" spellcheck="false" placeholder="xpub…"><button id="scan-xpub-qr" type="button" class="secondary">Scan xpub QR</button><button id="show-xpub-qr" type="button" class="secondary">Show xpub QR</button></label>
+          <label>Master fingerprint<input id="fingerprint" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 hex characters"><button id="scan-fingerprint-qr" type="button" class="secondary">Scan fingerprint QR</button><button id="show-fingerprint-qr" type="button" class="secondary">Show fingerprint QR</button><input id="reference-psbt-file" type="file" accept=".psbt,.txt,.b64" aria-label="Detect fingerprint from reference PSBT"></label>
+        </div>
+        <p class="muted">You can detect the master fingerprint from a reference PSBT created by the same wallet. The xpub and fingerprint are public wallet metadata only.</p>
+        <div class="inline-actions"><button id="scan-wallet" class="primary">Scan wallet</button><button id="refresh-wallet" class="secondary">Refresh wallet</button><button id="scan-combined-qr" class="secondary">Scan combined wallet QR</button><button id="show-public-wallet-qr" class="secondary">Show combined wallet QR</button><button id="clear-wallet" class="secondary">Clear wallet</button></div>
+        <p id="scan-status" class="muted">Uses Knots descriptor wallets to scan receive and change history with the Android 75-address gap limit.</p>
+      </article>
+      <div id="wallet-summary" class="summary hidden"><div><small>Confirmed balance</small><strong id="balance">0.00000000 XBT</strong></div><div><small>Unspent outputs</small><strong id="utxo-count">0</strong></div><div><small>History transactions</small><strong id="history-count">0</strong></div></div>
+      <article class="card"><div class="card-head"><h3>Receiving addresses</h3><button id="generate-receive-address" type="button" class="secondary" disabled>Generate next receive address</button></div><div id="addresses" class="result-list empty">Scan an account to display used, generated and next receive addresses.</div><div class="form-grid"><label>Android app's next receive index<input id="android-next-receive-index" type="number" min="0" max="4999" step="1" value="0"></label><div class="inline-actions"><button id="restore-android-receive-index" type="button" class="secondary" disabled>Restore Android receive index</button></div></div><p class="muted">Use the next receive index shown in the Android wallet. Previously generated but unused addresses cannot be discovered from blockchain history alone.</p></article>
+      <article class="card"><div class="card-head"><h3>Transaction history</h3><span class="pill">Latest wallet activity</span></div><div id="history" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card"><div class="card-head"><h3>Unspent outputs</h3><button id="unlock-wallet-utxos" type="button" class="secondary" disabled>Unlock reserved outputs</button></div><p class="muted">Select safe, spendable, confirmed and mature outputs to use coin control. Coinbase outputs follow the wallet's chain maturity rules.</p><div id="utxos" class="result-list empty">No wallet scan yet.</div></article>
+      <article class="card">
+        <h3>Create unsigned transaction</h3>
+        <div class="form-grid">
+          <label>Saved recipients<select id="saved-recipient"><option value="">Choose a saved recipient…</option></select></label>
+          <label>Recipient address<input id="recipient" autocomplete="off" spellcheck="false" placeholder="bc1…"><button id="scan-recipient-qr" type="button" class="secondary">Scan recipient QR</button></label>
+          <label>Amount (XBT)<input id="amount" inputmode="decimal" placeholder="0.00100000"></label>
+          <label>Fee rate (sat/vB)<input id="fee-rate" type="number" min="0.1" step="0.1" value="2"></label>
+        </div>
+        <div class="inline-actions"><button id="save-recipient" type="button" class="secondary">Save recipient</button></div>
+        <button id="create-psbt" class="primary" disabled>Create unsigned PSBT</button>
+        <pre id="unsigned-preview" class="result">The transaction preview will appear here.</pre>
+        <textarea id="unsigned-psbt" rows="4" spellcheck="false" placeholder="Unsigned PSBT will appear here." readonly></textarea>
+        <div class="inline-actions"><button id="download-unsigned" class="secondary" disabled>Save unsigned PSBT for Offline Signer</button><button id="show-unsigned-qr" class="secondary" disabled>Show unsigned PSBT QR</button></div>
+      </article>
+      <article class="card">
+        <h3>Signed PSBT review</h3>
+        <label>Signed PSBT (Base64)<textarea id="signed-psbt" rows="4" spellcheck="false" placeholder="Paste or load the PSBT returned by Knettermans Offline Signer"></textarea></label>
+        <div class="inline-actions"><button id="scan-signed-qr" type="button" class="secondary">Scan signed PSBT QR with computer camera</button><input id="signed-file" type="file" accept=".psbt,.txt,.b64"></div>
+        <button id="finalize-psbt" class="primary">Validate with Knots</button>
+        <pre id="finalize-preview" class="result">Knots will verify and finalize the signed PSBT before broadcast.</pre>
+        <div id="broadcast-box" class="hidden"><p class="warning">Check the transaction ID, outputs, amount and fee before broadcasting.</p><button id="broadcast" class="danger" disabled>Confirm and broadcast through Knots</button></div>
+      </article>
+    </section>
+
+    <section id="signer" class="panel">
+      <div class="section-head"><img class="section-logo" src="/knatum-assets/logos/offline-signer.webp" alt="Knettermans Offline Signer"><p class="eyebrow">AIR-GAPPED SIGNING</p><h2>Offline signer handoff</h2><p>The Android Knettermans Offline Signer remains the signing device. Knatum does not ask for your seed phrase.</p></div>
+      <ol class="steps"><li>In Watch-only Wallet, create an unsigned PSBT and save it to a file.</li><li>Transfer that file to your Android device using your preferred secure method.</li><li>Open Knettermans Offline Signer, select the matching seed and passphrase, review every destination and amount, then sign.</li><li>Export the signed PSBT from the Android app and transfer it back to this computer.</li><li>Import the signed PSBT in the Watch-only tab. Knots validates and finalizes it before the separate broadcast confirmation.</li></ol>
+      <div class="note"><strong>This is an offline-signing handoff, not an embedded signer.</strong><p>Open the separate Knettermans Offline Signer app on your Android device to sign the exported PSBT. Knatum does not launch or execute the Android app from this browser page, and it never asks for the seed phrase or passphrase. Import the signed PSBT here only after reviewing the transaction on your phone.</p></div>
+    </section>
+
+    <section id="security" class="panel">
+      <div class="section-head"><p class="eyebrow">SECURITY MODEL</p><h2>Keys stay off the server.</h2></div>
+      <article class="card"><ul class="security-list">
+        <li>The web wallet accepts only an account xpub and master fingerprint; it never accepts a mnemonic, passphrase, xprv or signing key.</li>
+        <li>Transaction construction sets unified SIGHASH_ALL (0x21) on every input, matching the Knettermans Offline Signer policy.</li>
+        <li>The Android Offline Signer performs signing locally and should remain air-gapped.</li>
+        <li>Knatum’s own Knots RPC cookie is mounted read-only into the web container. RPC is not exposed through the app proxy.</li>
+        <li>Wallet scanning uses Knatum’s own Knots RPC. Full spent-transaction history is not always complete</li>
+        <li>Knots finalizes the imported signed PSBT and checks it against the mempool before the user can broadcast.</li>
+      </ul><p class="warning">The web workspace has not yet undergone an independent security audit. Keep the offline Android signer for real funds.</p></article>
+    </section>
+    <footer><span>Knatum · Knettermans</span><span id="app-status">Ready</span></footer>
+  </main>
+  <div id="qr-modal" class="qr-modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-title"><div class="qr-dialog"><div class="qr-dialog-head"><h2 id="qr-title">QR code</h2><button id="close-qr" class="secondary">Close</button></div><canvas id="qr-canvas"></canvas><p id="qr-frame-counter" class="muted"></p><div class="inline-actions"><button id="qr-next-frame" class="secondary hidden">Next frame</button><button id="qr-play-frame" class="secondary hidden">Pause</button></div><details><summary>QR payload</summary><pre id="qr-frame-text" class="result"></pre></details></div></div>
+  <div id="qr-scanner-modal" class="qr-modal hidden" role="dialog" aria-modal="true" aria-labelledby="qr-scanner-title"><div class="qr-dialog"><div class="qr-dialog-head"><h2 id="qr-scanner-title">Scan QR code</h2><button id="close-qr-scanner" class="secondary">Close</button></div><video id="qr-video" autoplay muted playsinline></video><p id="qr-scanner-status" class="muted">Camera not started.</p><label>Or scan an image file<input id="qr-image-file" type="file" accept="image/*"></label></div></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

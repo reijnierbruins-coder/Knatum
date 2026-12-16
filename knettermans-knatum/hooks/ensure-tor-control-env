@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# This must be safe to run on both first install and every app start. Umbrel
+# updates do not execute pre-install, so pre-start must be able to recreate
+# this file when upgrading an installation created before the file existed.
+: "${APP_DATA_DIR:?APP_DATA_DIR must be set by Umbrel app-script}"
+mkdir -p "${APP_DATA_DIR}"
+TOR_ENV_FILE="${APP_DATA_DIR}/tor-control.env"
+
+if [[ ! -s "${TOR_ENV_FILE}" ]] || ! grep -Eq '^TOR_CONTROL_PASSWORD=[0-9a-f]{64}$' "${TOR_ENV_FILE}"; then
+  command -v openssl >/dev/null 2>&1 || { echo "Knatum: openssl is required to generate Tor control credentials." >&2; exit 1; }
+  TOR_CONTROL_PASSWORD="$(openssl rand -hex 32)"
+  umask 077
+  TEMP_FILE="$(mktemp "${TOR_ENV_FILE}.tmp.XXXXXX")"
+  trap 'rm -f -- "${TEMP_FILE}"' EXIT
+  printf 'TOR_CONTROL_PASSWORD=%s\n' "${TOR_CONTROL_PASSWORD}" > "${TEMP_FILE}"
+  chmod 600 "${TEMP_FILE}"
+  mv -f "${TEMP_FILE}" "${TOR_ENV_FILE}"
+  trap - EXIT
+  echo "Knatum: created a missing or invalid Tor control credential file."
+fi
+
+chmod 600 "${TOR_ENV_FILE}"

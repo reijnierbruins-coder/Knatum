@@ -1,0 +1,71 @@
+manifestVersion: 1.1
+id: knettermans-knatum
+category: Bitcoin
+name: Knatum
+version: "0.1.40"
+tagline: Knettermans Bitcoin node, mining gateway and wallet workspace
+description: >-
+  One Knettermans workspace for a BLAKE2b Knots node, DATUM Gateway and
+  watch-only wallet. Runs its own isolated Knots node, DATUM Gateway, Tor and
+  I2P services; it does not depend on separately installed Knettermans apps.
+  Signing remains on the separate Android Knettermans Offline Signer.
+developer: Knettermans
+submitter: Knettermans
+submission: https://github.com/knettermangh/umbrel
+dependencies: []
+website: https://github.com/knettermangh/umbrel
+repo: https://github.com/knettermangh/umbrel
+support: https://github.com/knettermangh/umbrel/issues
+port: 8080
+path: ""
+defaultUsername: "admin"
+deterministicPassword: true
+widgets:
+  - id: "stats"
+    type: "four-stats"
+    refresh: "5s"
+    endpoint: "app:3000/api/widget/stats"
+    link: ""
+    example:
+      type: "four-stats"
+      link: ""
+      items:
+        - title: "Connections"
+          text: "11"
+          subtext: "peers"
+        - title: "Mempool"
+          text: "257"
+          subtext: "MB"
+        - title: "Hashrate"
+          text: "590"
+          subtext: "EH/s"
+        - title: "Blockchain size"
+          text: "5"
+          subtext: "GB"
+  - id: "sync"
+    type: "text-with-progress"
+    refresh: "2s"
+    endpoint: "app:3000/api/widget/sync"
+    link: ""
+    example:
+      type: "text-with-progress"
+      link: ""
+      title: "Blockchain sync"
+      text: "83%"
+      progressLabel: "In progress"
+      progress: 0.83
+icon: https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
+gallery:
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Knots%20Pictogram%20.jpg
+  - https://raw.githubusercontent.com/knettermangh/umbrel/main/Datum%20Pictogram.jpg
+releaseNotes: >-
+  Version 0.1.40 connects Knatum to the independently built Knettermans images
+  in the Knettermans GHCR namespace. Knots and DATUM are built from pinned source
+  snapshots stored in this repository, with no build-time dependency on
+  Paulscode repositories or prebuilt Paulscode images. Existing app identity,
+  data directories, and wallet/DATUM configuration paths are preserved.
+
+backupIgnore:
+  - data/knots/blocks
+  - data/knots/chainstate
+  - data/knots/indexes
