@@ -72,7 +72,12 @@ jobs:
               if needle.lower() in content.lower() and path.as_posix() not in allowed:
                   found.append(path.as_posix())
           if found:
-              raise SystemExit("Personal identity reference found outside the required development image references: " + ", ".join(found))
+              for name in found:
+                  data = Path(name).read_text(encoding="utf-8").splitlines()
+                  for number, line in enumerate(data, 1):
+                      if needle.lower() in line.lower():
+                          print(f"{name}:{number}: {line.strip()[:240]}")
+              raise SystemExit("Personal identity reference found outside the required development image references.")
           print("Identity audit passed; only the three required development image references remain.")
           PY
       - name: Validate Umbrel manifest and Compose
