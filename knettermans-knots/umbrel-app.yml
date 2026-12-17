@@ -4,7 +4,7 @@ implements:
   - bitcoin
 category: bitcoin
 name: Knettermans Knots
-version: "29.5.1.2"
+version: "29.5.1.1"
 tagline: A Knettermans BLAKE2b node, pruned to run alongside your existing Bitcoin node
 description: >-
   Knettermans Knots is a Bitcoin Knots node built from the BLAKE2b proof-of-work change, following the
